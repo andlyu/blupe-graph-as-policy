@@ -977,3 +977,21 @@ the Robo-house block-in-box task and reported read-only mode and the reviewed
 setup notice. The browser script uses that notice and disables Run in read-only
 mode. The browser automation process failed to start, so this check used direct
 HTTPS responses. Physical motion, run timing and replay remain unverified.
+
+### Public release with Home timing retention
+
+On December 13, 2026, the public GaP playground promoted
+[`279a1a25a9ad51270fad364a50c05b164881dfc2`](https://github.com/andlyu/blupe-graph-as-policy/commit/279a1a25a9ad51270fad364a50c05b164881dfc2).
+This revision carries the matched Home receipt into the private submission
+journal for future physical-run review. The release gate verified the
+published generated workflow fingerprint and reused the pinned GaP, BluPe
+and Open Robot Skills exports.
+
+All 54 tests passed on the production host in 59.222 s within an offline
+service that ran for 63.108 s. The log SHA-256 was
+`b0ea83452b88e6493a7e5bb1febe8326e90df23f798e85eb58da78d8d6010263`.
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49122479422)
+passed for the same commit. The public HTTPS home, browser script and anonymous
+session returned HTTP 200 at 14:47:42 UTC. The playground identified
+Graph-as-Policy and the Robo-house block-in-box task and reported read-only
+mode and missing reviewed setup. This promotion made no robot queue requests.
