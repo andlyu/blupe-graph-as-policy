@@ -10,6 +10,8 @@ from remote_yam.controller_workspace import workspace_for_robot
 from remote_yam.roboharness_control import ARMS, fields, number, vector
 from remote_yam.roboharness_replay import API as CAMERA_ORIGIN
 
+from .task_setup import load_task_setup, task_setup_snapshot
+
 
 LOCATIONS = ("grasp", "placement")
 
@@ -69,10 +71,18 @@ def compare(snapshot, spec: dict) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("references", type=Path, help="Independently surveyed references for this scene")
+    parser.add_argument("--task-setup", type=Path, help="Reviewed setup for the same station, calibration and arm")
     parser.add_argument("--camera-origin", default=CAMERA_ORIGIN, help="BluPe RGB-D origin")
     args = parser.parse_args()
+    setup_sha256 = None
     try:
         spec = load_references(args.references)
+        if args.task_setup is not None:
+            setup = load_task_setup(args.task_setup)
+            mismatches = [field for field in ("robot_id", "calibration_id", "arm") if setup[field] != spec[field]]
+            if mismatches:
+                raise ValueError(f"Survey and reviewed task setup disagree on {', '.join(mismatches)}")
+            _, setup_sha256 = task_setup_snapshot(setup)
         camera = ApiDepth(args.camera_origin, robot_id=spec["robot_id"])
         try:
             report = json.loads(camera.read("/calibration", 256_000))
@@ -83,6 +93,8 @@ def main() -> int:
             camera.connection.close()
     except (ValueError, RuntimeError, OSError) as exc:
         parser.error(str(exc))
+    if setup_sha256 is not None:
+        receipt["task_setup_sha256"] = setup_sha256
     print(json.dumps(receipt, allow_nan=False, indent=2))
     return 0 if receipt["within_tolerance"] else 1
 

@@ -196,6 +196,13 @@ The frame confirms availability and identity of the measurement input.
 Independent measurements at the grasp and placement locations are still
 needed to establish depth and arm-base accuracy.
 
+The calibration CLI accepts a reviewed task setup alongside the two survey
+references. It checks the station, calibration and arm before reading the
+camera. Its receipt includes the setup SHA-256 used by workflow binding. The
+55-test offline suite passed in 12.009 s. The regression rejected each of
+the three scope mismatches before camera access and retained the expected
+fingerprint on a matched synthetic fixture.
+
 For the [reviewed task setup](../README.md#supply-reviewed-pick-and-place-measurements),
 use the intended block and stationary box on a clear surface. Record the
 selected arm, exact calibration ID, independent physical reference near each

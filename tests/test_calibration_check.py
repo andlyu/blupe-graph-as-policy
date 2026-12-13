@@ -1,13 +1,19 @@
 """Verify the read-only comparison with BluPe's pinned native RGB-D decoder."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import time
 import unittest
+from unittest.mock import patch
 
 from remote_yam.api_depth import ApiDepth, StaleDepth
 
-from blupe_gap.calibration_check import compare
-from test_control_contract import FIXTURES, overhead_bundle
+from blupe_gap.calibration_check import compare, main
+from blupe_gap.task_setup import task_setup_snapshot
+from test_control_contract import FIXTURES, overhead_bundle, reviewed_setup
 
 
 class CalibrationCheckTest(unittest.TestCase):
@@ -42,3 +48,35 @@ class CalibrationCheckTest(unittest.TestCase):
         self.snapshot.age_upper_s = 2.1
         with self.assertRaises(StaleDepth):
             compare(self.snapshot, self.spec)
+
+    def test_cli_rejects_mismatches_and_records_the_matched_setup_hash(self):
+        setup = reviewed_setup(self.spec["robot_id"], self.spec["calibration_id"], arm=self.spec["arm"])
+        with TemporaryDirectory() as temporary:
+            references_path = Path(temporary) / "references.json"
+            setup_path = Path(temporary) / "task-setup.json"
+            references_path.write_text(json.dumps(self.spec))
+            args = ["calibration_check", str(references_path), "--task-setup", str(setup_path)]
+            mismatches = {"robot_id": "yam-1", "calibration_id": "other-calibration", "arm": "right"}
+            with (patch("sys.argv", args), patch("blupe_gap.calibration_check.ApiDepth") as camera):
+                for field, bad in mismatches.items():
+                    with self.subTest(field=field):
+                        setup_path.write_text(json.dumps({**setup, field: bad}))
+                        error = StringIO()
+                        with redirect_stderr(error), self.assertRaises(SystemExit) as failure:
+                            main()
+                        self.assertEqual(failure.exception.code, 2)
+                        self.assertIn(f"disagree on {field}", error.getvalue())
+                        camera.assert_not_called()
+
+                bytes_on_disk, expected_digest = task_setup_snapshot(setup)
+                setup_path.write_bytes(bytes_on_disk)
+                camera.return_value.read.return_value = json.dumps(self.snapshot.calibration)
+                camera.return_value.capture.return_value = self.snapshot
+                output = StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(), 0)
+                receipt = json.loads(output.getvalue())
+                self.assertEqual(receipt["task_setup_sha256"], expected_digest)
+                self.assertTrue(receipt["within_tolerance"])
+                camera.assert_called_once()
+                camera.return_value.connection.close.assert_called_once()

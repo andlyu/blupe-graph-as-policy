@@ -115,8 +115,14 @@ clearances. Pass a JSON file with `robot_id`, `calibration_id`, `arm`, and a
 `pixel`, a three-coordinate `surveyed_base_m`, and `maximum_error_m`.
 
 ```sh
-bash tools/run.sh -m blupe_gap.calibration_check /path/to/surveyed-references.json
+bash tools/run.sh -m blupe_gap.calibration_check /path/to/surveyed-references.json \
+  --task-setup /path/to/task-setup.json
 ```
+
+For a task preflight, `--task-setup` checks the station, calibration and arm
+against the reviewed setup before the camera read. The receipt includes the
+same setup fingerprint recorded when the workflow is bound. The flag can be
+omitted for a standalone calibration survey.
 
 The check reads one fresh overhead RGB-D frame. Its JSON receipt reports the
 measured point, the distance from the surveyed point and the tolerance result
