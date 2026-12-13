@@ -1028,6 +1028,79 @@ class ControlContract(unittest.TestCase):
                     self.assertEqual(policy._placement_verified_step, 2 if expected else None)
         self.assertEqual(self.sent, [])
 
+    def test_published_marker_graph_drives_validated_packets_and_verifies_placement(self):
+        station, arm = "robot-ba8413962083809c", "left"
+        home = feedback(station)
+        baseline = self.policy(station, workflow({"read": tool("read_state")}))
+        home_pose = baseline._control.pose_summary(home)[arm]
+        hand = np.asarray(home_pose["position_m"])
+        tool_orientation = Rotation.from_matrix(home_pose["rotation_matrix"]).as_quat()
+        calibration_id = baseline.public_config()["calibration_id"]
+        del baseline
+        marker = hand + [0., .01, -.025]
+        landing_plane = marker + [0., .025, .001]
+        identity = {"w": 1., "x": 0., "y": 0., "z": 0.}
+
+        def position(values):
+            return dict(zip("xyz", values.tolist(), strict=True))
+
+        def observed_marker(center):
+            return {"center": position(center), "extent": {"x": .035, "y": .007, "z": .007},
+                    "orientation": identity}
+
+        setup = reviewed_setup(station, calibration_id, arm=arm)
+        del setup["box_interior"]
+        setup.update(
+            object_name="fixture green marker",
+            tool_orientation=dict(zip("xyzw", tool_orientation.tolist(), strict=True)),
+            placement_surface={"center": position(landing_plane), "half_extents_m": [.08, .04],
+                               "orientation": identity, "contact_tolerance_m": .004},
+        )
+        _, digest = task_setup_snapshot(setup)
+        definitions = yam_tools(overhead=True, reference=True, surface_setup=True)
+        source = Path(__file__).resolve().parents[1] / "workflows/robohouse-marker-on-keyboard/workflow.json"
+        bound = self.root / "bound" / "workflow.json"
+        bind_candidate(source, bound, definitions, task_setup_sha256=digest)
+        graph = json.loads(bound.read_bytes())
+        for outcome in ("placed", "empty grasp", "off keyboard"):
+            with self.subTest(outcome=outcome):
+                camera = ApiDepth("https://offline.invalid", robot_id=station)
+                perception = Mock(spec=ReferencePerception)
+                lifted = marker + [0., 0., 0. if outcome == "empty grasp" else .04]
+                released = landing_plane + [.055 if outcome == "off keyboard" else 0., 0., .007]
+                perception.locate.side_effect = list(map(observed_marker, (
+                    marker, marker, lifted, released,
+                )))
+                policy = self.policy(station, graph, overhead=camera, reference_perception=perception,
+                                     task_setup=setup)
+
+                def capture(*args):
+                    return overhead_bundle(policy._overhead_calibration,
+                                           policy._settled_observation["observed_at"] + .005)
+
+                self.sent.clear()
+                state = feedback(station)
+                expected_fractions = [1., 1., 1., .3, .3]
+                if outcome != "empty grasp":
+                    expected_fractions += [.3, 1., 1.]
+                with (patch.object(camera, "read", side_effect=capture),
+                      patch.object(DepthSnapshot, "age", return_value=.05)):
+                    for _ in expected_fractions:
+                        _, state = self.dispatch(policy, state)
+                    if outcome == "placed":
+                        self.complete(policy, state)
+                    else:
+                        with self.assertRaisesRegex(PipelineError, "abort.*failure"):
+                            self.dispatch(policy, state)
+
+                self.assertEqual(perception.locate.call_count, 3 if outcome == "empty grasp" else 4)
+                endpoints = [body["waypoints"][-1] for body in self.sent]
+                self.assertEqual([row["left_gripper"] for row in endpoints], expected_fractions)
+                for body in self.sent:
+                    for point in body["waypoints"]:
+                        self.assertEqual(point["right_joints_deg"], home["right_joints_deg"])
+                        self.assertEqual(point["right_gripper"], home["right_gripper"])
+
     def test_reviewed_setup_rejects_motion_on_the_other_arm(self):
         station = "yam-1"
         calibration_id = json.loads((FIXTURES / "roboharness-yam1-calibration.json").read_text())["calibration_id"]
