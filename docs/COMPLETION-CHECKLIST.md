@@ -550,7 +550,7 @@ before any completion claim.
   actual packet generator/serializer/validator revisions, required CI/preflight
   command/result and endpoint/interior/invalid-input/zero-dispatch coverage):
   See the [offline control coverage](CONTROL-PREFLIGHT.md) and the
-  [production-host preflight](CONTROL-PREFLIGHT.md#public-camera-only-run).
+  [production-host preflight](CONTROL-PREFLIGHT.md#tabletop-marker-reach-and-route-checks).
   The [pose planning fixture](CONTROL-PREFLIGHT.md#pose-planning-from-calibrated-targets)
   links a calibrated target to a bounded native packet through real GaP nodes.
   The [Robo-house gateway preflight](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
@@ -568,6 +568,9 @@ before any completion claim.
   limits, access denials and lost lease or cursor. The read-only release
   contains those fixes. The [pickup reach regression](CONTROL-PREFLIGHT.md#vertical-grasp-reach-in-the-marker-scene)
   verified rejection before gripper opening for three synthetic planning failures.
+  The [full route regression](CONTROL-PREFLIGHT.md#tabletop-marker-reach-and-route-checks)
+  adds pre-dispatch checks through withdrawal, interrupted planning and
+  a complete offline marker graph with a synthetic raised pickup.
   Command-enabled verification remains pending.
 - Representative task acceptance (capability/task, approach/grasp/lift/transfer/
   release/withdrawal where applicable, fresh verified outcome, exclusions and
@@ -600,6 +603,9 @@ before any completion claim.
   shows Graph-as-Policy, the confirmed public runner name, camera-only mode,
   workflow digest, model configuration, visited nodes and stop reason.
   A second logged-out browser session retrieved the exact same receipt.
+  [Run 531ec70c](https://graph-as-policy.54.209.185.15.sslip.io/api/marker-runs/531ec70c98764fbda7aa75a0313c06cb)
+  repeated the camera check on 3f6c8d6 and stopped before motion with an
+  estimated 2.0 mm vertical shortfall on the tabletop.
 - User-initiated test evidence (run ID, confirmed human runner, actual approach,
   separate execution mode; editable defaults and missing-name confirmation):
   The [live browser test](CONTROL-PREFLIGHT.md#public-camera-only-run) used
@@ -632,13 +638,13 @@ before any completion claim.
   [Public Robo-house playground, camera-only Run](https://graph-as-policy.54.209.185.15.sslip.io/).
 - Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
-  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#public-camera-only-run)
+  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#tabletop-marker-reach-and-route-checks)
   verifies the promoted camera-only Run revision. The [earlier camera check](CONTROL-PREFLIGHT.md#current-read-only-release)
   verified disabled Run and advancing live
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [16187385cf7282ccf6556f35a6e3fa80cc9a8b3e](https://github.com/andlyu/blupe-graph-as-policy/commit/16187385cf7282ccf6556f35a6e3fa80cc9a8b3e).
+  [3f6c8d6e67985673971eacc0832f0aeccc977148](https://github.com/andlyu/blupe-graph-as-policy/commit/3f6c8d6e67985673971eacc0832f0aeccc977148).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
@@ -672,6 +678,12 @@ before any completion claim.
   covered the confirmed runner name on the website, a public numeric
   receipt and the live top camera for up to 30 seconds, with no queue,
   email, recording or robot commands.
+  The researcher then asked to resolve the tabletop reach stop and run
+  the marker task under the same user-selected harness. Automatic review
+  denied a proposed image crop beyond the numeric inspection scope.
+  Only depth statistics were retained for that check. The subsequent
+  camera-only website test used the same 30-second scope, public first
+  name and destinations above. No physical task run occurred.
 - Physical execution (date, method/configuration, YAM station/arm IDs, run ID):
 - Live physical arm footage (website location and evidence link):
 - Just-completed replay URL / matching run reference / immediate availability

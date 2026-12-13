@@ -1283,3 +1283,78 @@ At 17:53:52 UTC the live scene check found the pen and keyboard. Both
 arms' projections put the pen top at approximately 14.6 mm and the lowest
 shared vertical pad reach at 20.5 mm. These are provisional camera and
 model estimates. No physical grasp, placement, or replay was verified.
+
+## Tabletop marker reach and route checks
+
+The researcher asked to resolve the [stopped tabletop run](https://graph-as-policy.54.209.185.15.sslip.io/api/marker-runs/ea97ffae0ad54272ba134bea80d244f1).
+Its camera estimate put the top of the marker 12.913 mm above the left arm
+base origin. The pinned runner admits tool centers at least 30 mm above that
+origin. Its nominal linear 4310 pad faces extend about 9.498 mm along the
+approach axis. A vertical grasp therefore leaves a gap of 20.502 − 12.913 =
+7.589 mm even at the lower bound. The right arm's pickup center also exceeds
+its horizontal workspace. A separate depth sample in 16 bands along the
+marker found a maximum height of 16.4 mm within the sampled strip.
+
+Tilting alone cannot establish a viable grasp in the linked frame. For a
+pair of contact points, one on each opposing pad, the largest possible
+distance of their midpoint from the tool origin is 15.731 mm. This upper
+bound uses all pairs of corners of the pinned pad boxes at both ends of the
+linear opening. The midpoint norm is convex in both contact positions and
+opening. Even the most favorable rotation leaves one contact at least
+14.269 mm above the base origin. This nominal geometric check does not
+establish live contact geometry or the accuracy of the depth transform.
+
+The [route regression](../tests/test_control_contract.py) exercises the
+published v3 graph bound to synthetic setup data. The earlier adapter failed
+the test for an unreachable keyboard center because the first gripper
+command was allowed before checking the later path. The new check rejects
+an out-of-range pickup, unreachable approach, release or withdrawal, an
+overhanging release, insufficient hand clearance and a misaligned roll
+before sending a packet. Stop during planning restores the measured model
+pose. No runner bounds or feedback requirements changed.
+
+With the synthetic marker center raised by 35 mm, a near-edge release with a
+reviewed roll fixture reached the end of the actual graph. The test used
+synthetic detections, fractional Home feedback and a transport spy. It
+checked the pinned packet serializer, the idle arm, the gripper sequence
+and the post-withdrawal outcome step. This is an offline test. Those setup
+values were never installed on the station.
+
+On December 13, 2026, [revision 3f6c8d6](https://github.com/andlyu/blupe-graph-as-policy/commit/3f6c8d6e67985673971eacc0832f0aeccc977148)
+passed all 69 tests locally in 15.583 s and in
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49149319991).
+The test command was `bash tools/run.sh -m unittest discover -s tests -v`.
+GaP, BluPe and Open Robot Skills remained at the [published pins](../README.md#run-the-offline-contract-check).
+
+The deployment gate used an isolated service with no network. Its first
+pass failed one of 69 tests in 140.021 s under host memory pressure. At
+a synthetic left-arm translation just inside 0.10 m, the measured-state
+validator rejected stale fixture feedback before dispatch. The release
+was withheld. No robot command timed out or was retried.
+
+After memory pressure subsided, the same host ran the same 69 tests in
+69.540 s with exit status 0. Numerical library threads were limited to one
+and allocator arenas to two. The feedback deadline and packet validator
+were unchanged. The host recorded log SHA-256
+`6be6368c1aca7cd1f2ac81544884ea60108a1e34b0de716e30bd37494f20b060`.
+At 18:55 UTC the GaP service switched to the tested revision with
+`--read-only --camera-runs`. The local health check returned HTTP 200.
+
+At 18:55:34 UTC the [public browser run](https://graph-as-policy.54.209.185.15.sslip.io/api/marker-runs/531ec70c98764fbda7aa75a0313c06cb)
+returned HTTP 200. The browser observed the waiting state, a successful
+capture and a stop at the setup node. Run was enabled and in view at
+1360 × 900 and 390 × 844. An independent logged-out browser session
+retrieved the identical numeric receipt. The graph ran for 2.246 s.
+This is camera processing time. Physical motion and replay timings remain open.
+
+The new pickup center differed from the earlier one by about 206 mm in
+the horizontal plane. Both arms now covered both centers horizontally.
+The marker top measured 18.507 mm, leaving 1.994 mm of vertical shortfall
+before even reaching the top. The estimated center was 10.820 mm, below
+the 14.269 mm theoretical minimum midpoint for two opposing contacts.
+These are different scenes. Neither the height difference nor the
+detector's bounding box establishes a measured contact margin. The camera
+calibration still reports `experimental_requires_fresh_validation`.
+The site did not join the queue, move an arm, record footage or verify
+a placement. Physical use requires independently checked calibration,
+a reachable, reviewed grasp and route, and the existing station safety checks.
