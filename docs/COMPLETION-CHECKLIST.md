@@ -550,7 +550,7 @@ before any completion claim.
   actual packet generator/serializer/validator revisions, required CI/preflight
   command/result and endpoint/interior/invalid-input/zero-dispatch coverage):
   See the [offline control coverage](CONTROL-PREFLIGHT.md) and the
-  [production-host preflight](CONTROL-PREFLIGHT.md#tabletop-marker-reach-and-route-checks).
+  [production-host preflight](CONTROL-PREFLIGHT.md#replay-admission-and-camera-gap-recovery).
   The [pose planning fixture](CONTROL-PREFLIGHT.md#pose-planning-from-calibrated-targets)
   links a calibrated target to a bounded native packet through real GaP nodes.
   The [Robo-house gateway preflight](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
@@ -638,13 +638,13 @@ before any completion claim.
   [Public Robo-house playground, camera-only Run](https://graph-as-policy.54.209.185.15.sslip.io/).
 - Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
-  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#tabletop-marker-reach-and-route-checks)
+  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#replay-admission-and-camera-gap-recovery)
   verifies the promoted camera-only Run revision. The [earlier camera check](CONTROL-PREFLIGHT.md#current-read-only-release)
   verified disabled Run and advancing live
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [3f6c8d6e67985673971eacc0832f0aeccc977148](https://github.com/andlyu/blupe-graph-as-policy/commit/3f6c8d6e67985673971eacc0832f0aeccc977148).
+  [efe8bd46f87372195e2416c5b9c56f81d7eb4963](https://github.com/andlyu/blupe-graph-as-policy/commit/efe8bd46f87372195e2416c5b9c56f81d7eb4963).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
@@ -684,10 +684,16 @@ before any completion claim.
   Only depth statistics were retained for that check. The subsequent
   camera-only website test used the same 30-second scope, public first
   name and destinations above. No physical task run occurred.
+  The replay follow-up covered publication, isolated 180-second test gates
+  and a 30-second anonymous numerical scene check on the same origins and
+  station with no identity submission, physical run or footage retained.
 - Physical execution (date, method/configuration, YAM station/arm IDs, run ID):
 - Live physical arm footage (website location and evidence link):
 - Just-completed replay URL / matching run reference / immediate availability
   and observed playback/seeking result:
+  [Recorder admission and recovery](CONTROL-PREFLIGHT.md#replay-admission-and-camera-gap-recovery)
+  verified the FFmpeg, history, playback and byte-range routes offline with
+  generated frames. The physical task and matching replay remain unverified.
 - Previous-run browser URL / selected prior run reference / replay link and
   observed playback/seeking result:
 - Simulation review (corresponding run reference, website review link, what ran

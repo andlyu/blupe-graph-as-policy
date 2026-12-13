@@ -1358,3 +1358,51 @@ calibration still reports `experimental_requires_fresh_validation`.
 The site did not join the queue, move an arm, record footage or verify
 a placement. Physical use requires independently checked calibration,
 a reachable, reviewed grasp and route, and the existing station safety checks.
+
+## Replay admission and camera gap recovery
+
+On December 13, 2026, regression tests against `b7ca272` exposed two issues.
+With physical transport replaced by a spy, a full replay directory, an
+unwritable location and an unavailable encoder each produced a successful
+launch response. After a capture with no camera frames, the recovery path
+could publish the placeholder images as a playable episode.
+
+[Revision efe8bd4](https://github.com/andlyu/blupe-graph-as-policy/commit/efe8bd46f87372195e2416c5b9c56f81d7eb4963)
+checks replay storage and produces a disposable MP4 through the native
+BluPe streaming encoder before queue entry. The check uses a generated
+image in temporary storage. All three failures now return HTTP 503 before
+any camera request, admission call or recording. The read-only camera mode
+does not run the encoder check. A successful probe cannot guarantee
+continuous storage, encoder or camera availability during a physical run.
+
+The [new tests](../tests/test_playground.py) exercise the actual capture
+loop with synthetic timestamps and generated color frames. They confirm
+that recovery rejects a gap-only job and rejects invalid capture timestamps.
+For both a normal encode and an interrupted publication, the tests
+retrieved the clip by episode and model via the history routes, checked
+runner attribution and the partial flag, verified the content digest and
+a 512-byte HTTP range, and decoded the first and last colors with FFmpeg.
+The browser status hook separately displayed capture, encoding, availability,
+gaps and failure on fixture events. Camera-only mode hid that status.
+
+The pinned engine, runner, controller limits, workflow and station remain
+unchanged. The local suite passed 73 tests in 16.388 s. The
+[CI check](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49150730260)
+also passed. The release gate runs
+`bash tools/run.sh -m unittest discover -s tests -v` without a network and
+requires the full test count with no skipped tests.
+
+The site host ran all 73 tests in 60.084 s with FFmpeg 6.1.1 and libx264.
+The isolated service exited with status 0 and logged SHA-256
+`b1eecaa06c726d5a11b64f8c663cb4936b348c6646380e665fe07bb59fb475c7`.
+The site switched to the tested revision at 19:05 UTC. The loopback
+health check returned HTTP 200. At 19:06 UTC a clean browser matched the
+public script bytes, confirmed the camera-only notice and hidden recorder
+status, and submitted only anonymous session creation and **Check pen and
+keyboard**. The scene check returned HTTP 200. Both objects were detected.
+Estimated marker top height was 18.4 mm against 20.5 mm nominal vertical
+pad reach. The station calibration was still provisional.
+
+This deployment retains both `--read-only` and `--camera-runs`. No identity,
+queue request, motion, robot recording, physical replay or placement
+verification occurred in this check. No generated test clip was published.
