@@ -208,7 +208,7 @@ below; underlying model/checkpoint selections remain separate metadata.
 - [ ] The person can browse/select previous runs on the website and replay their
   retained physical arm footage, associated with the executed method and run.
   Mock animations do not satisfy either replay requirement.
-- [ ] If the integrated method executes anything in simulation, those executions
+- [x] If the integrated method executes anything in simulation, those executions
   are reviewable within the integration website and tied to the corresponding
   run. A reviewer can inspect what ran and its results using suitable
   replay/visualization and relevant outputs, as appropriate to the simulation.
@@ -488,7 +488,10 @@ before any completion claim.
   placing the green marker onto the keyboard for the first physical demo.
   On December 13 the researcher chose programmatic depth-based localization
   for the marker. This variant uses overhead color and aligned depth on the CPU.
-  The station setup and permitted motion scope still need physical review.
+  The researcher directed the workflow to use the top camera to find both
+  the green marker and the keyboard. The [live scene check](CONTROL-PREFLIGHT.md#public-pen-and-keyboard-check)
+  verified this CPU variant on the public website. The arm and gripper
+  profile, calibrated clearance and physical outcome still need verification.
 - Selected model configuration (roles, providers, exact model IDs/versions or
   checkpoint revisions, inference settings, editable configuration location and
   original-paper baseline versus replacement/comparison variants):
@@ -510,12 +513,12 @@ before any completion claim.
   The `green_marker_rgbd` setting selects the CPU detector with no perception
   model for this specific task. [Localization evidence](CONTROL-PREFLIGHT.md#green-marker-rgb-d-localization)
   records the live observation and the offline graph check.
-  The [public read-only release](CONTROL-PREFLIGHT.md#public-preview-of-the-generated-workflow)
+  The [current read-only release](CONTROL-PREFLIGHT.md#public-pen-and-keyboard-check)
   loads this exact artifact and reports that the reviewed setup is missing.
   Its reviewed setup binding is pending.
   The [reviewed setup format](../README.md#supply-reviewed-pick-and-place-measurements)
-  defines the calibrated measurements the graph needs. The actual scene
-  measurements remain due. The [scene survey input check](CONTROL-PREFLIGHT.md#robo-house-scene-survey-inputs)
+  defines the arm settings. The marker and keyboard positions are measured
+  from one fresh frame at run time. The [scene survey input check](CONTROL-PREFLIGHT.md#robo-house-scene-survey-inputs)
   verified a fresh overhead RGB-D bundle and recorded the calibration and
   scene evidence still needed.
 - Model verification and run provenance (current availability/capability and
@@ -547,7 +550,7 @@ before any completion claim.
   actual packet generator/serializer/validator revisions, required CI/preflight
   command/result and endpoint/interior/invalid-input/zero-dispatch coverage):
   See the [offline control coverage](CONTROL-PREFLIGHT.md) and the
-  [production-host preflight](CONTROL-PREFLIGHT.md#disconnected-perception-worker-admission-check).
+  [production-host preflight](CONTROL-PREFLIGHT.md#public-pen-and-keyboard-check).
   The [pose planning fixture](CONTROL-PREFLIGHT.md#pose-planning-from-calibrated-targets)
   links a calibrated target to a bounded native packet through real GaP nodes.
   The [Robo-house gateway preflight](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
@@ -559,7 +562,9 @@ before any completion claim.
   the actual runner dispatch and HTTP serializer. The [terminal failure
   regressions](CONTROL-PREFLIGHT.md#terminal-failure-regressions) cover GaP call
   limits, access denials and lost lease or cursor. The read-only release
-  contains those fixes. Command-enabled verification remains pending.
+  contains those fixes. The [pickup reach regression](CONTROL-PREFLIGHT.md#vertical-grasp-reach-in-the-marker-scene)
+  verified rejection before gripper opening for three synthetic planning failures.
+  Command-enabled verification remains pending.
 - Representative task acceptance (capability/task, approach/grasp/lift/transfer/
   release/withdrawal where applicable, fresh verified outcome, exclusions and
   current requirements reopened by later failures or changed control code):
@@ -578,7 +583,9 @@ before any completion claim.
   and edits to both fields): Native browser fields and local defaults are wired.
   [Browser and offline checks](CONTROL-PREFLIGHT.md#browser-fixture-verification)
   confirmed prefilled defaults and edits to both fields with a synthetic
-  identity. Physical queue admission with actual confirmed details is pending.
+  identity. The [separate setup lease](CONTROL-PREFLIGHT.md#normal-queue-admission-and-home)
+  verified queue access and Home. A normal website GaP run with the
+  confirmed runner is pending.
 - Run context evidence (run ID, approach and runner identity; website attribution):
 - User-initiated test evidence (run ID, confirmed human runner, actual approach,
   separate execution mode; editable defaults and missing-name confirmation):
@@ -597,18 +604,20 @@ before any completion claim.
   Home and first method-driven motion still need review at the deployed site.
 - GPU-startup UI evidence (startup shown after Run, actual readiness confirmed
   before loading/running, completed stages and matching lifecycle evidence):
+  No GPU launches for the marker workflow. The earlier reference variant
+  has separate [worker rehearsal evidence](CONTROL-PREFLIGHT.md#runpod-reference-launch-rehearsal).
 - Failure/stall status and available recovery evidence:
 - Website URL:
   [Public Robo-house playground, read-only](https://graph-as-policy.54.209.185.15.sslip.io/).
 - Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
-  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#disconnected-perception-worker-admission-check)
+  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#public-pen-and-keyboard-check)
   verifies the promoted read-only revision. The [earlier camera check](CONTROL-PREFLIGHT.md#current-read-only-release)
   verified disabled Run and advancing live
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [a312ef54f63e30f569e362e05d7000334ad923c0](https://github.com/andlyu/blupe-graph-as-policy/commit/a312ef54f63e30f569e362e05d7000334ad923c0).
+  [d178446d4e6a80d473653b4b27391fe2ccf51016](https://github.com/andlyu/blupe-graph-as-policy/commit/d178446d4e6a80d473653b4b27391fe2ccf51016).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
@@ -617,12 +626,25 @@ before any completion claim.
   Physical demo results and replay evidence await the representative run.
 - User-directed visibility exceptions (write "none", or affected materials/scope,
   current visibility, explicit user instruction/change, date and reference):
+  None.
 - Physical-test authorization/scope (source path/heading or commit URL, website
   and queue/run backend origins, station/arms, confirmed runner identity fields,
   method/task, duration, expected motion and recording/replay destination):
+  The researcher requested Graph-as-Policy placing the green marker on the
+  keyboard and adopted the BluPe research harness through AGENTS.md.
+  [Authorization granted by using this harness](#authorization-granted-by-using-this-harness)
+  applies. The [setup lease](CONTROL-PREFLIGHT.md#normal-queue-admission-and-home)
+  covered queue entry and Home only. The newest check used no physical time.
+  Physical task parameters and the run receipt are pending.
 - Approval-context evidence (surfaced notice and escalation wording, applicable
   user invocation/selecting instruction and harness contract version/scope,
   review decision/rationale if required; redact private email from public evidence):
+  The user invoked the camera-based marker workflow and the public deployment.
+  The December 13 notice and tool contexts named the site, repository and
+  [BluPe backend](https://yam-session-api.n5hthc3gj4cqy.us-east-1.cs.amazonlightsail.com),
+  Robo-house `robot-ba8413962083809c`, both arms, read-only depth checks,
+  offline tests and public delivery. No identity submission, recording or
+  physical movement was requested in this check.
 - Physical execution (date, method/configuration, YAM station/arm IDs, run ID):
 - Live physical arm footage (website location and evidence link):
 - Just-completed replay URL / matching run reference / immediate availability
@@ -650,12 +672,13 @@ before any completion claim.
   / `B_home`, queue/GPU overlap `O_run`, excluded union, adjusted calculations and
   exception outcome if applicable (otherwise "none"):
 - Timed screen recording / matching physical run evidence and clock correlation:
-- Remaining gaps: Bind the generated candidate to a reviewed physical task
-  setup, deploy reference vision access and GPU tool bundles,
-  repeat release checks after any runtime or validator change, deployed station predictive-safety evidence,
-  command-enabled UI and identity verification, confirmed station/task scope, physical execution
-  and task outcome, matched run timing, recordings, and live and historical
-  replay checks. The [current station evidence](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
+- Remaining gaps: Stage the pen within reach, independently check the camera
+  against the arm base, verify the active controller collision guard, bind
+  the reviewed arm and grasp settings, and repeat release checks for any
+  new runtime or validator. Verify the command-enabled UI, attribution,
+  wait stages, physical outcome, matched timing, recordings and both replays.
+  The block-and-box reference variant still needs its separate vision
+  deployment. The marker workflow uses CPU RGB-D. The [current station evidence](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
   separates the offline guard result from active guard binding, physical
   readiness, and camera calibration.
 

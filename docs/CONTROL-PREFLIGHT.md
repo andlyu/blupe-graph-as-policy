@@ -1149,7 +1149,36 @@ The reachable synthetic case uses a single frame and still reaches the wire spy.
 The graph checks workspace and nominal pad overlap before gripper opening.
 The canonical IK, joint limits, collision checks, queue and Stop remain in place.
 
-The website scene check uses an authenticated browser session and CSRF
+The website scene check uses a site-issued browser session and CSRF
 validation. It accepts no user-supplied coordinates. It reports estimates
 without a queue request or footage capture for replay. The task graph never
 uses this preview as motion input.
+
+### Public pen and keyboard check
+
+On December 13, 2026 the [playground](https://graph-as-policy.54.209.185.15.sslip.io/)
+promoted [d178446](https://github.com/andlyu/blupe-graph-as-policy/commit/d178446d4e6a80d473653b4b27391fe2ccf51016)
+with the single-frame marker workflow SHA-256
+`c7105357a95dd2dcb6bd4c4bf3f8a25515174502614d73312df2d25b87debeb2`.
+The unbound candidate passed the [GaP authoring validator](../README.md#place-the-green-marker-onto-the-keyboard).
+All 63 offline tests passed locally in 13.675 s and on the host in 56.512 s.
+The isolated preflight service took 61.260 s. Its log SHA-256 was
+`b6052c2b47d5c408637eb416b05e2365d5e62f236644c7f6583f6c7632953e57`.
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49141453582)
+also passed the required offline command contract. The release kept the
+GaP, BluPe and reference skills pins and the existing read-only setting.
+
+At 17:38:43 UTC, anonymous HTTPS checks of the homepage, client script, stylesheet,
+browser session and scene action succeeded. Both arm frames placed the pen
+and keyboard centers inside horizontal bounds. Pen top was 15.12 mm with
+nominal straight-down pad reach to 20.50 mm. The 5.38 mm difference is an
+estimate from provisional camera calibration. The reachable height needs
+another check after staging.
+
+At 17:39:39 UTC, a fresh Chromium visitor used **Check pen and keyboard**.
+The control disabled during capture and showed the inline camera wait.
+It then re-enabled and reported both objects and an estimated 5 mm reach
+shortfall. The result and button fit 1360 and 390 pixel viewport widths.
+Only the session and scene check POSTs were allowed in this test. No task
+queue entry, motion, identity submission, video recording or external
+inference occurred. Physical Run, task verification and replay remain open.
