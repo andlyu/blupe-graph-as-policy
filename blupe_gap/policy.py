@@ -31,6 +31,7 @@ from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
 from .keyboard_rgbd import KeyboardNotFound, measure_keyboard_surface
+from .marker_reach import check_marker_targets
 from .marker_rgbd import MARKER_NAMES, MARKER_RGBD, MarkerNotFound, locate_green_marker
 from .reference_perception import ReferencePerception, ReferencePerceptionUnavailable, reference_camera
 from .task_setup import (
@@ -332,15 +333,16 @@ class GraphAsPolicy(ProgramPacketBridge):
             raise ValueError("Configure reviewed box measurements before starting the workflow")
         return deepcopy(self._task_setup)
 
-    def read_surface_setup(self) -> ResolvedSurfaceSetup:
+    def read_surface_setup(self, frame_id: str | None = None) -> ResolvedSurfaceSetup:
         self._check_cancelled()
         if self._task_setup is None or "placement_surface" not in self._task_setup:
             raise ValueError("Configure a reviewed placement surface before starting the workflow")
         setup = deepcopy(self._task_setup)
         setup["placement_tool_orientation"] = setup["tool_orientation"]
         if setup["placement_surface"] == OVERHEAD_KEYBOARD:
-            frame = self.capture_overhead_rgbd()
-            snapshot = self._overhead_snapshot(frame["frame_id"])
+            if frame_id is None:
+                frame_id = self.capture_overhead_rgbd()["frame_id"]
+            snapshot = self._overhead_snapshot(frame_id)
             try:
                 measured = measure_keyboard_surface(snapshot, setup["arm"])
                 marker = locate_green_marker(snapshot, setup["arm"])
@@ -349,10 +351,15 @@ class GraphAsPolicy(ProgramPacketBridge):
             setup["placement_tool_orientation"] = _keyboard_placement_orientation(
                 marker, measured, setup["tool_orientation"], setup["minimum_margin_m"],
             )
+            try:
+                check_marker_targets(self._control, setup, marker, measured)
+            except InputRejected as exc:
+                self._report("local_validation", str(exc), dispatched=False)
+                raise RunEnded(f"{exc}. No motion sent.") from exc
             self._observed_surface = deepcopy(measured)
             setup["placement_surface"] = measured
             self._report("executing_workflow", "Measured the keyboard landing area from overhead RGB-D.",
-                         captured_at=frame["captured_at"], placement_surface=measured)
+                         captured_at=snapshot.metadata["captured_at"], frame_id=frame_id, placement_surface=measured)
         return setup
 
     def plan_pose_step(self, arm: str, target_position_m: Vec3, offset_m: list[float] | None = None,

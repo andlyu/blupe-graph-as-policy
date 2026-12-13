@@ -2,7 +2,7 @@
 window.yamApplication = {
   showPendingRobots: false,
 
-  sessionReady(session, { $, providerChanged }) {
+  sessionReady(session, { $, api, providerChanged }) {
     const choice = $('provider').querySelector('[value="graph_as_policy"]');
     if (!choice) return;
     $('provider').replaceChildren(choice);
@@ -24,6 +24,36 @@ window.yamApplication = {
     }
     document.title = 'Graph-as-Policy · BluPe';
     providerChanged(false);
+    const scene = $('gapScene');
+    scene.hidden = !session.gap_scene_check;
+    if (scene.hidden) return;
+    const button = $('gapCheckScene');
+    const result = $('gapSceneResult');
+    button.onclick = async () => {
+      button.disabled = true;
+      result.dataset.warn = 'false';
+      result.textContent = 'Reading color and depth from the top camera. This check sends no motion.';
+      try {
+        const check = await api('/api/marker-scene', {});
+        const arms = Object.values(check.arms);
+        const low = arms.every(arm => arm.below_vertical_reach);
+        const outside = arms.every(arm => !arm.centers_in_xy_bounds);
+        const time = new Date(check.captured_at * 1000).toLocaleTimeString();
+        const gap = Math.min(...arms.map(arm => (arm.vertical_pad_floor_m - arm.marker_top_m) * 1000));
+        const height = gap < 1 ? 'less than 1' : 'about ' + Math.round(gap);
+        const detail = low
+          ? `The pen appears ${height} mm below straight-down grip range on both arms. Raise it on a stable surface.`
+          : outside ? 'Neither arm covers both centers in the horizontal plane.'
+          : 'Height alone cannot confirm a safe grasp. The arm path still needs review.';
+        result.dataset.warn = String(low || outside);
+        result.textContent = `${time} · Pen and keyboard found. ${detail} Camera estimate only.`;
+      } catch (error) {
+        result.dataset.warn = 'true';
+        result.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
   },
 
   runLabel() { return 'Run Graph-as-Policy'; },

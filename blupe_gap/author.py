@@ -87,11 +87,13 @@ A successful workflow ends with verified placement at its last motion cursor.
 If the workflow moves again, it needs a new verified placement check after that motion.
 """
 
-REVIEWED_SURFACE_SETUP = """Start by reading yam.read_surface_setup. Use its arm
-and object_name for all motion and detections. Plan approach, grasp and lift
+REVIEWED_SURFACE_SETUP = """Capture overhead RGB-D and pass its frame_id
+to yam.read_surface_setup and the initial yam.locate_overhead_object call
+before sending any motion. Use the setup's arm and object_name for all
+motion and detections. Plan approach, grasp and lift
 from the pre-close detected obb.center and the corresponding reviewed offsets.
 Use placement_surface.center for release and withdrawal plans, with the
-corresponding reviewed offsets and tool_orientation. Use the reviewed gripper
+corresponding reviewed offsets and placement_tool_orientation. Use the reviewed gripper
 fractions and grasp tolerances. Transfer only after yam.verify_grasp succeeds.
 After release and withdrawal, pass the verified grasp ID and fresh released
 detection ID to yam.verify_surface_placement. Its verified route is the only

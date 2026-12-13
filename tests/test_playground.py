@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 from gap.skills import SkillsRegistry
 from gap_core.tools import ToolRegistry
 import numpy as np
+from remote_yam.controller_workspace import workspace_for_robot
 from remote_yam.providers import PolicyComplete
 from remote_yam.submission_log import LoggedEvents
 
@@ -26,7 +27,7 @@ from blupe_gap.playground import GaPPlayground
 from blupe_gap.reference_perception import ReferencePerception
 from blupe_gap.task_setup import task_setup_snapshot
 
-from test_control_contract import FIXTURES, REFERENCE_SKILLS, feedback, reviewed_setup, tool, workflow
+from test_control_contract import FIXTURES, REFERENCE_SKILLS, feedback, overhead_bundle, reviewed_setup, tool, workflow
 
 
 ORIGIN = "https://gap.invalid"
@@ -322,6 +323,75 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"session.gap_launch_notice", script)
         self.wire.assert_not_called()
+
+    async def test_scene_check_uses_fresh_depth_on_both_arms_without_any_run(self):
+        station = "robot-ba8413962083809c"
+        report = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_bytes())
+        profile = workspace_for_robot(station)
+        report["model_joint_calibration"].update(calibration_id=profile.calibration_id, offsets_rad={
+            "left": list(profile.joint_offsets_rad[:6]), "right": list(profile.joint_offsets_rad[6:]),
+        })
+        top = report["cameras"]["top"]
+        for arm, y in (("left", -.23), ("right", .39)):
+            top["T_base_camera"][arm] = [[0., -1., 0., .367], [-1., 0., 0., y],
+                                        [0., 0., -1., .94], [0., 0., 0., 1.]]
+        width, height = top["image_size"]
+        rgb = np.full((height, width, 3), 210, dtype=np.uint8)
+        rgb[299:385, 206:216] = [50, 111, 44]
+        rgb[204:300, 342:640] = [35, 37, 40]
+        self.config_path.write_text(json.dumps({**self.config, "robot_id": station,
+            "perception_mode": MARKER_RGBD, "calibration_id": report["calibration_id"]}))
+        self.app = GaPPlayground(**read_config(self.config_path), hardware_control=False)
+        self.addCleanup(shutil.rmtree, self.app.root, True)
+        path = "/api/marker-scene"
+        self.assertEqual((await self.request("POST", path))[0], 401)
+        session = await self.connect()
+        self.assertTrue(session["gap_scene_check"] and session["read_only"])
+        visitor = next(iter(self.app.visitors.values()))
+        self.csrf = "invalid"
+        self.assertEqual((await self.request("POST", path))[0], 403)
+        self.csrf = session["csrf"]
+        self.assertEqual((await self.request("POST", path, payload={"arm": "left"}))[0], 400)
+        with (patch.object(visitor.controller, "join_and_run") as admit,
+              patch.object(self.app.replays, "start") as recorder,
+              patch("blupe_gap.playground.ApiDepth.read") as read):
+            for depth, age, expected in ((925, .1, 200), (895, .1, 200), (895, 4., 503), (0, .1, 422)):
+                with self.subTest(depth=depth, age=age):
+                    self.app._next_scene_check = 0.
+                    native = np.full((height, width), 900, dtype=np.uint16)
+                    native[299:385, 206:216] = depth
+                    frame = overhead_bundle(report, time.time() - age, rgb=rgb, native=native)
+                    read.side_effect = [json.dumps(report), frame]
+                    status, _, body = await self.request("POST", path)
+                    self.assertEqual(status, expected, body)
+                    if expected == 200:
+                        result = json.loads(body)
+                        self.assertEqual(result["scope"], "nominal_vertical_reach_only")
+                        self.assertEqual(set(result["arms"]), {"left", "right"})
+                        for side, arm in result["arms"].items():
+                            self.assertAlmostEqual(arm["vertical_pad_floor_m"], .0205, places=5)
+                            self.assertEqual(arm["below_vertical_reach"], depth == 925)
+                            # This fixture places the marker outside the right arm's Y limit.
+                            self.assertEqual(arm["centers_in_xy_bounds"], side == "left")
+                        self.assertNotIn("rgb", result)
+                    self.assertEqual((await self.request("POST", path))[0], 429)
+            self.app._next_scene_check = 0.
+            read.side_effect = [json.dumps({**report, "calibration_id": "different"})]
+            self.assertEqual((await self.request("POST", path))[0], 503)
+            self.assertEqual((await self.request("POST", "/api/run", payload=self.payload()))[0], 503)
+        admit.assert_not_called()
+        recorder.assert_not_called()
+        self.wire.assert_not_called()
+
+    async def test_scene_check_does_not_open_a_camera_for_other_workflows(self):
+        session = await self.connect()
+        self.assertFalse(session["gap_scene_check"])
+        with patch("blupe_gap.playground.ApiDepth") as camera:
+            self.assertEqual((await self.request("POST", "/api/marker-scene"))[0], 404)
+            camera.assert_not_called()
+        status, _, html = await self.request("GET", "/")
+        self.assertIn(b'type="button" id="gapCheckScene"', html)
+        self.assertEqual((await self.request("GET", "/static/graph-as-policy.css"))[0], 200)
 
     async def test_marker_preview_reports_the_configured_cpu_perception(self):
         candidate = Path(__file__).resolve().parents[1] / "workflows/robohouse-marker-on-keyboard/workflow.json"

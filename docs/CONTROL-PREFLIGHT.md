@@ -1121,3 +1121,35 @@ The homepage, client script, and anonymous session returned HTTP 200 at
 17:25:47 UTC. The marker preview reports that the top camera can locate
 the pen and keyboard and requires the reviewed arm and grasp setup before
 Run. Public physical execution, timing and replay remain pending.
+
+## Vertical grasp reach in the marker scene
+
+At 17:30:33, 17:30:35 and 17:30:37 UTC on December 13, 2026, three fresh
+Robo-house top RGB-D frames measured pen tops at 15.35, 15.12 and 15.86 mm
+in each arm base. Both projections use the same provisional calibration
+`40a9220259748447f0564404fbc0aa40e236786182992895cef9ee0e51f88f11`.
+The [bounded runner](https://github.com/andlyu/blupe-remote-bots/blob/5d8e056c47ea837a78dd8b9f6e05f08847b48e18/codex-runner/src/remote_yam/roboharness_control.py)
+sets a minimum tool Z of 30 mm. The
+[linear 4310 reference](https://github.com/andlyu/blupe-remote-bots/blob/5d8e056c47ea837a78dd8b9f6e05f08847b48e18/codex-runner/src/remote_yam/yam_gripper_reference.py)
+matched the model's grasp mount and places both vertical contact pads down
+to about 20.5 mm. The estimated gap was 4.6–5.4 mm. This is a geometric
+screen for straight-down pickup only. The installation and camera accuracy
+still need independent physical validation.
+
+The earlier release a407854 allowed the first gripper packet in offline
+fixtures with a low pen, pads above the pen and an out-of-bounds release.
+These are planning failures detected in a synthetic transport fixture.
+No physical packet was sent. The regression in
+[test_camera_keyboard_setup_resolves_before_the_first_packet](../tests/test_control_contract.py)
+uses the fractional Home fixture, a 0.94 m camera origin, 925 mm pen depth
+and 4 or 20 mm grasp offsets for the two low cases. The third case offsets
+the keyboard release by −200 mm in Y. All three failed the new early rejection
+expectation on the previous code. Each now produces zero actuator submissions.
+The reachable synthetic case uses a single frame and still reaches the wire spy.
+The graph checks workspace and nominal pad overlap before gripper opening.
+The canonical IK, joint limits, collision checks, queue and Stop remain in place.
+
+The website scene check uses an authenticated browser session and CSRF
+validation. It accepts no user-supplied coordinates. It reports estimates
+without a queue request or footage capture for replay. The task graph never
+uses this preview as motion input.

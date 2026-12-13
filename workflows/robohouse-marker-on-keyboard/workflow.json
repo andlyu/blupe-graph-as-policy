@@ -59,7 +59,11 @@
         "setup": {
           "type": "tool",
           "tool": "yam.read_surface_setup",
-          "inputs": {}
+          "inputs": {
+            "frame_id": {
+              "$ref": "capture_initial.frame_id"
+            }
+          }
         },
         "open_gripper": {
           "type": "tool",
@@ -478,14 +482,14 @@
       "edges": [
         [
           "START",
-          "setup"
-        ],
-        [
-          "setup",
           "capture_initial"
         ],
         [
           "capture_initial",
+          "setup"
+        ],
+        [
+          "setup",
           "locate_initial"
         ],
         [

@@ -18,8 +18,10 @@ from remote_yam.integration_runs import IntegrationRuns
 from remote_yam.roboharness_replay import API as PUBLIC_CAMERA_ORIGIN, PublicCameraReplay
 
 from . import APPROACH, PROVIDER
-from .marker_rgbd import MARKER_NAMES, MARKER_RGBD
-from .policy import GraphAsPolicy
+from .keyboard_rgbd import KeyboardNotFound
+from .marker_reach import inspect_marker_scene
+from .marker_rgbd import MARKER_NAMES, MARKER_RGBD, MarkerNotFound
+from .policy import GraphAsPolicy, station_control
 from .task_setup import TaskSetup, validate_task_setup
 from .transport import GaPSessionAPI
 from .workflow import UNBOUND_SETUP
@@ -116,6 +118,8 @@ class GaPPlayground(HostedRunner):
         self.underlying_models = underlying_models.copy()
         self.reference_perception = reference_perception
         self.perception_mode = perception_mode
+        self._checking_scene = asyncio.Lock()
+        self._next_scene_check = 0.
         if perception_mode == MARKER_RGBD:
             self.underlying_models["perception"] = {
                 "method": MARKER_RGBD, "input": "paired overhead RGB-D", "processor": "CPU", "model": None,
@@ -150,9 +154,14 @@ class GaPPlayground(HostedRunner):
         if native.count(marker) != 1 or native.count(status) != 1 or native.count(source) != 2:
             raise RuntimeError("The pinned BluPe playground asset hook changed")
         return native.replace(
-            marker, b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker,
+            marker, b'<link rel="stylesheet" href="/static/graph-as-policy.css">\n  '
+            b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker,
         ).replace(
-            status, status + b'\n      <details id="gapRunTiming" hidden open>'
+            status, status + b'<div id="gapScene" hidden>'
+            b'<button type="button" id="gapCheckScene">Check pen and keyboard</button>'
+            b'<span id="gapSceneResult" role="status" aria-live="polite" aria-atomic="true">'
+            b'Read the top camera without moving the arms.</span></div>'
+            b'\n      <details id="gapRunTiming" hidden open>'
             b'<summary>Recorded run timing</summary><ul id="gapRunTimingItems"></ul></details>',
         ).replace(
             b'<button id="pastRunsCloudView"', b'<button id="pastRunsCloudView" hidden disabled',
@@ -163,6 +172,10 @@ class GaPPlayground(HostedRunner):
 
     async def public_extension(self, scope, receive, send, headers):
         if scope["method"] == "GET":
+            if scope["path"] == "/static/graph-as-policy.css":
+                asset = Path(__file__).with_name("playground.css").read_bytes()
+                await self.respond(send, 200, asset, "text/css; charset=utf-8")
+                return True
             if scope["path"] == "/static/graph-as-policy.js":
                 asset = Path(__file__).with_name("playground.js").read_bytes()
                 await self.respond(send, 200, asset, "text/javascript; charset=utf-8")
@@ -176,6 +189,36 @@ class GaPPlayground(HostedRunner):
                     await self.json(send, 400, {"error": "Use the runs table to browse replays."})
                     return True
         return await super().public_extension(scope, receive, send, headers)
+
+    def _inspect_scene(self):
+        camera = ApiDepth(PUBLIC_CAMERA_ORIGIN, robot_id=self.robot_id, timeout=5)
+        try:
+            report = json.loads(camera.read("/calibration", 256_000))
+            control = station_control(self.robot_id, report, self.calibration_id)
+            return inspect_marker_scene(control, camera.capture(report=report), self.calibration_id)
+        finally:
+            camera.connection.close()
+
+    async def action_extension(self, path, visitor, payload, cookies, send):
+        if path != "/api/marker-scene":
+            return await super().action_extension(path, visitor, payload, cookies, send)
+        if self.perception_mode != MARKER_RGBD:
+            raise RequestError(404, "This workflow has no green pen detector.")
+        if payload:
+            raise RequestError(400, "The check uses only the configured station and top camera.")
+        if self._checking_scene.locked() or time.monotonic() < self._next_scene_check:
+            raise RequestError(429, "The top camera is busy. Try again in a few seconds.")
+        async with self._checking_scene:
+            self._next_scene_check = time.monotonic() + 3
+            try:
+                result = await asyncio.to_thread(self._inspect_scene)
+            except (MarkerNotFound, KeyboardNotFound) as exc:
+                raise RequestError(422, f"{exc}. Check the overhead view and try again.") from None
+            except (ValueError, RuntimeError, OSError) as exc:
+                logger.warning("Scene inspection unavailable (%s)", type(exc).__name__)
+                raise RequestError(503, "No fresh calibrated top frame. Check the camera and try again.") from None
+        await self.json(send, 200, result)
+        return True
 
     def make_provider(self, model, directory):
         if model != APPROACH:
@@ -249,6 +292,7 @@ class GaPPlayground(HostedRunner):
 
     async def session_extension(self, cookies, visitor):
         data, headers = await super().session_extension(cookies, visitor)
+        data["gap_scene_check"] = self.perception_mode == MARKER_RGBD
         if not self.hardware_control:
             try:
                 workflow = json.loads(self.workflow_path.read_bytes())

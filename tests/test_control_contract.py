@@ -1162,26 +1162,36 @@ class ControlContract(unittest.TestCase):
         station = "robot-ba8413962083809c"
         report = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_bytes())
         top = report["cameras"]["top"]
-        transform = np.diag([1., -1., -1., 1.])
-        transform[2, 3] = .94
+        transform = np.array([[0., -1., 0., .367], [-1., 0., 0., -.23],
+                              [0., 0., -1., .94], [0., 0., 0., 1.]])
         top["T_base_camera"]["left"] = transform.tolist()
         setup = reviewed_setup(station, report["calibration_id"], arm="left")
         del setup["box_interior"]
-        setup.update(object_name="green marker", placement_surface=OVERHEAD_KEYBOARD)
+        setup.update(object_name="green marker", placement_surface=OVERHEAD_KEYBOARD,
+                     tool_orientation={"x": 1., "y": 0., "z": 0., "w": 0.})
         graph = workflow({
-            "setup": tool("read_surface_setup"),
+            "capture": tool("capture_overhead_rgbd"),
+            "setup": tool("read_surface_setup", frame_id={"$ref": "capture.frame_id"}),
+            "locate": tool("locate_overhead_object", frame_id={"$ref": "capture.frame_id"},
+                           arm={"$ref": "setup.arm"}, object_name={"$ref": "setup.object_name"}),
             "open": tool("set_gripper", arm={"$ref": "setup.arm"}, fraction={"$ref": "setup.open_fraction"}),
         })
-        graph["meta"] = {"task_setup_sha256": task_setup_snapshot(setup)[1]}
         width, height = top["image_size"]
-        for scene in ("keyboard", "missing keyboard", "obstructed keyboard"):
+        for scene in ("keyboard", "missing keyboard", "obstructed keyboard",
+                      "low pen", "pads above pen", "release outside workspace"):
             with self.subTest(scene=scene):
+                setup["grasp_offset_m"] = [0., 0., .020 if scene == "pads above pen" else .004]
+                setup["release_offset_m"] = [0., -.2 if scene == "release outside workspace" else 0., .03]
+                graph["meta"] = {"task_setup_sha256": task_setup_snapshot(setup)[1]}
                 camera = ApiDepth("https://offline.invalid", robot_id=station)
                 policy = self.policy(station, graph, overhead=camera, perception_mode=MARKER_RGBD,
                                      task_setup=setup, cameras=report["cameras"])
                 rgb = np.full((height, width, 3), 210, dtype=np.uint8)
                 native = np.full((height, width), 900, dtype=np.uint16)
                 rgb[299:385, 206:216] = [50, 111, 44]
+                if scene in ("low pen", "pads above pen"):
+                    # Measured top around 15 mm in the arm frame, 30 mm minimum TCP.
+                    native[299:385, 206:216] = 925
                 if scene != "missing keyboard":
                     rgb[204:300, 342:640] = [35, 37, 40]
                     # A narrow dark object touching the far edge must stay out
@@ -1202,12 +1212,16 @@ class ControlContract(unittest.TestCase):
                         self.assertGreater(surface["half_extents_m"][1], .045)
                         trace = policy._recordings / "gap-trace/node_data/setup/output.json"
                         pose = json.loads(trace.read_bytes())["placement_tool_orientation"]
-                        self.assertAlmostEqual(abs(pose["z"]), 2 ** -.5, places=3)
+                        self.assertAlmostEqual(abs(pose["y"]), 2 ** -.5, places=3)
+                        self.assertEqual(camera.read.call_count, 1)
                         self.assertEqual(len(self.sent), 1)
                     else:
                         with self.assertRaisesRegex(NodeExecutionError, {
                             "missing keyboard": "one keyboard-shaped region",
                             "obstructed keyboard": "obstruction",
+                            "low pen": "grasp target is outside",
+                            "pads above pen": "gripper pads",
+                            "release outside workspace": "release target is outside",
                         }[scene]):
                             self.dispatch(policy, state)
                         self.assertEqual(self.sent, [])

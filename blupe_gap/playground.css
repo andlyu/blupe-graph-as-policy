@@ -1,0 +1,24 @@
+#gapScene:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  margin: 8px 0 2px;
+  font: 13px/1.4 system-ui, sans-serif;
+  color: #36443c;
+}
+.meetingConsole .meetingPromptDock #gapScene { color: #e8eaed; }
+#gapScene #gapCheckScene {
+  flex: none;
+  padding: 7px 14px;
+  border: 1px solid #8caad0;
+  border-radius: 18px;
+  background: #e4efff;
+  color: #153968;
+  font: 600 13px/1.4 system-ui, sans-serif;
+}
+#gapScene #gapCheckScene:hover { background: #d1e4ff; }
+#gapScene #gapCheckScene:disabled { cursor: progress; opacity: .7; }
+#gapSceneResult { flex: 1 1 260px; }
+#gapSceneResult[data-warn="true"] { color: #964309; }
+.meetingConsole .meetingPromptDock #gapSceneResult[data-warn="true"] { color: #ffd493; }

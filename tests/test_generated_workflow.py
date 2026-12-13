@@ -53,7 +53,9 @@ def check(bound, digest, rejected_by, *, marker=False):
     current_capture = None
     captures = []
 
-    def setup():
+    def setup(frame_id=None):
+        if marker:
+            assert frame_id == current_capture and frame_id is not None
         events.append("setup")
         return {**task_setup, "placement_tool_orientation": task_setup["tool_orientation"]} if marker else task_setup
 
@@ -144,8 +146,9 @@ def check(bound, digest, rejected_by, *, marker=False):
         raise RuntimeError(failure)
     if rejected_by and failure != "workflow terminated at end node 'abort' (failure)":
         raise RuntimeError(f"Expected a safe {rejected_by} failure, got {failure}")
-    first_steps = ["capture", "locate", "open"] if marker else ["open", "capture", "locate"]
-    required = ["setup", *first_steps, "approach","approach","grasp","grasp",
+    first_steps = (["capture", "setup", "locate", "open"] if marker
+                   else ["setup", "open", "capture", "locate"])
+    required = [*first_steps, "approach","approach","grasp","grasp",
                 "capture","locate","close","lift","lift","capture","locate","verify_grasp"]
     if rejected_by != "grasp":
         required += ["release","release","open","withdraw","withdraw","capture","locate","verify_placement"]

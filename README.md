@@ -134,6 +134,14 @@ this check. Verify the box geometry and clear arm path separately.
 
 ### Place the green marker onto the keyboard
 
+Choose **Check pen and keyboard** below the task prompt to inspect a fresh
+overhead RGB-D frame. No file or queue entry is needed. This check estimates
+whether the pen is below the nominal straight-down reach of the pads and
+compares the horizontal positions of both centers to each arm's limits.
+It sends no robot commands and saves no images. It cannot validate the camera
+alignment, force, contact or clearance of a moving arm. A physical run takes
+a fresh observation after admission and Home.
+
 The [marker workflow](workflows/robohouse-marker-on-keyboard/workflow.json)
 uses the generated pick-and-place sequence with a surface placement check.
 Select `"perception_mode": "green_marker_rgbd"` in the playground configuration
@@ -147,6 +155,9 @@ Set `"placement_surface": "overhead_keyboard"` in the reviewed arm and grasp
 configuration to measure the destination from the top camera. The graph finds
 the keyboard to the right of the marker, checks that the selected patch has
 consistent depth, and measures its position and extent before sending a packet.
+The initial pickup and placement use the same frame. Before the first command
+the graph checks all five target positions against the selected arm's limits.
+It rejects a grasp when the nominal pad heights cannot overlap the observed pen.
 It uses the keyboard's long edge to calculate placement yaw while preserving the
 reviewed grasp orientation for pickup. The run trace retains the measured target.
 The arm, calibration and grasp settings remain part of the workflow binding.
