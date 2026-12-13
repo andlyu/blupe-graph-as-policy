@@ -1,0 +1,102 @@
+{
+  "kind": "robohouse_offline_placement_fixture_validation",
+  "graph": "Graph-as-Policy",
+  "candidate_workflow_sha256": "c7105357a95dd2dcb6bd4c4bf3f8a25515174502614d73312df2d25b87debeb2",
+  "station": "robot-ba8413962083809c",
+  "arm": "left",
+  "facility_stage_status": "awaiting_onsite_setup_and_independent_calibration",
+  "staging_candidate": {
+    "end_support_height_m": 0.035,
+    "keyboard_translation_in_arm_base_m": [
+      -0.095,
+      0.075,
+      0.0
+    ]
+  },
+  "last_camera_only_scene": {
+    "status": 200,
+    "elapsed_seconds": 3.369437708002806,
+    "captured_at_utc": "2026-12-13T22:44:47.601786+00:00",
+    "reach_check": {
+      "reason": "below_center_reach",
+      "detail": "Neither arm can reach the estimated center at 10.5 mm above the arm base. Straight-down pads stop at 20.5 mm. The tilt planner needs at least 17.6 mm, a gap of 7.1 mm. The ideal two-pad limit at any angle is 14.3 mm. Check camera alignment or raise the marker on a stable support."
+    },
+    "calibration_status": "experimental_requires_fresh_validation",
+    "marker_center_m": {
+      "left": 0.010489348060272907,
+      "right": 0.010489348060272907
+    },
+    "nominal_pickup_floor_m": {
+      "left": 0.01758862113353586,
+      "right": 0.01758862113353586
+    }
+  },
+  "simulation_rollouts": [
+    {
+      "simulation_id": "nominal",
+      "simulated_commands": 15,
+      "simulated_seconds": 10.399999999999867,
+      "verified_grasp": true,
+      "verified_placement": true,
+      "support_height_m": 0.035,
+      "marker_yaw_deg": 0.0,
+      "candidate_workflow_sha256": "c7105357a95dd2dcb6bd4c4bf3f8a25515174502614d73312df2d25b87debeb2",
+      "hardware_motion_sent": false,
+      "virtual_grasp_target_z_m": 0.042480720400908556
+    },
+    {
+      "simulation_id": "angled",
+      "simulated_commands": 14,
+      "simulated_seconds": 9.839999999999879,
+      "verified_grasp": true,
+      "verified_placement": true,
+      "support_height_m": 0.035,
+      "marker_yaw_deg": -16.681713,
+      "candidate_workflow_sha256": "c7105357a95dd2dcb6bd4c4bf3f8a25515174502614d73312df2d25b87debeb2",
+      "hardware_motion_sent": false,
+      "virtual_grasp_target_z_m": 0.04239083726948789
+    }
+  ],
+  "packet_and_guard_replays": {
+    "25-minus4": {
+      "synthetic_camera_z_bias_m": -0.004,
+      "passed_cases": 0,
+      "total_cases": 4,
+      "parsed_and_guard_approved_packets": 0,
+      "guard_swept_samples": 0
+    },
+    "35-nominal": {
+      "synthetic_camera_z_bias_m": 0.0,
+      "passed_cases": 4,
+      "total_cases": 4,
+      "parsed_and_guard_approved_packets": 55,
+      "guard_swept_samples": 1859
+    },
+    "35-minus4": {
+      "synthetic_camera_z_bias_m": -0.004,
+      "passed_cases": 4,
+      "total_cases": 4,
+      "parsed_and_guard_approved_packets": 55,
+      "guard_swept_samples": 1850
+    },
+    "35-plus4": {
+      "synthetic_camera_z_bias_m": 0.004,
+      "passed_cases": 4,
+      "total_cases": 4,
+      "parsed_and_guard_approved_packets": 55,
+      "guard_swept_samples": 1871
+    }
+  },
+  "archived_controller": {
+    "model_calibration": "93c4db966dca49dbb831a2215f4dfc5fb83bf82eabfe99b3035a027aa7fc9275",
+    "station_parser_sha256": "1c640b6d144d8b55c2a77ae584e71a91cb50d036ddc5d548fe4d656dd5d74483",
+    "collision_profile_digests": {
+      "scene.xml": "42d5f5b0213513e4bbda4645d4af513147ed492834fdb82ef5658ca3f05de18f",
+      "model.xml": "22ed2648615c1e2fa8dfb0428e1b62d75a7a363374d6ce4b7bafe09ed5987edf",
+      "safety.json": "172afc8a82d2b04fb03404e20ae5342a9272bdaae520b77e7caaa1e0c57bd965",
+      "hardware_safety.py": "b1d6b7bdda1b41d224487a9015d3fa85555f745ba6eff0032a1118c74e89d14f"
+    },
+    "active_guard_binding_independently_verified": false
+  },
+  "hardware_commands_sent": 0
+}

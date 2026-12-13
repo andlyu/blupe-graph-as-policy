@@ -1569,3 +1569,25 @@ marker center at 10.49 mm above both arm bases, 7.10 mm below the
 17.59 mm nominal pickup floor. The report still lists experimental
 calibration. The live check used only an overhead read and retained numeric
 results. No physical session or movement was initiated.
+
+## Raised marker fixture margin
+
+The separate 35 mm supports increased the two simulated grasp tool
+heights from 32.2–32.7 mm to 42.4–42.5 mm above the arm base. Both
+simulator trials verified placement with the same saved graph and
+keyboard translation. The 30 mm software tool-height minimum stayed
+fixed.
+
+The [staging evidence](evidence/robohouse-marker-staging-evidence.json)
+covers nominal camera height and synthetic ±4 mm vertical extrinsic
+bias. Each 35 mm condition passed both headings with both encoder
+fixtures. The 25 mm scene with −4 mm bias stopped all four replays
+before any packet. These are fixture sensitivity checks.
+
+The 35 mm replays passed the parser matching the previously observed
+station parser digest and the archived Robo-house swept collision model.
+That model required collision checking and approved 165 packets across
+5,580 swept samples. The model, selected scene and safety configuration
+digests match the archived station profile. The guard implementation is
+the archived Kinex snapshot. Active guard binding and physical fixture
+clearances remain separate live checks.
