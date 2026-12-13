@@ -144,7 +144,8 @@ def check(bound, digest, rejected_by, *, marker=False):
         raise RuntimeError(failure)
     if rejected_by and failure != "workflow terminated at end node 'abort' (failure)":
         raise RuntimeError(f"Expected a safe {rejected_by} failure, got {failure}")
-    required = ["setup","open","capture","locate","approach","approach","grasp","grasp",
+    first_steps = ["capture", "locate", "open"] if marker else ["open", "capture", "locate"]
+    required = ["setup", *first_steps, "approach","approach","grasp","grasp",
                 "capture","locate","close","lift","lift","capture","locate","verify_grasp"]
     if rejected_by != "grasp":
         required += ["release","release","open","withdraw","withdraw","capture","locate","verify_placement"]

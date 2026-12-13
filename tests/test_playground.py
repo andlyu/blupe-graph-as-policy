@@ -21,6 +21,7 @@ from remote_yam.submission_log import LoggedEvents
 
 from blupe_gap import APPROACH, PROVIDER
 from blupe_gap.__main__ import main, read_config
+from blupe_gap.marker_rgbd import MARKER_RGBD
 from blupe_gap.playground import GaPPlayground
 from blupe_gap.reference_perception import ReferencePerception
 from blupe_gap.task_setup import task_setup_snapshot
@@ -320,6 +321,20 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         status, _, script = await self.request("GET", "/static/hosted.js")
         self.assertEqual(status, 200)
         self.assertIn(b"session.gap_launch_notice", script)
+        self.wire.assert_not_called()
+
+    async def test_marker_preview_reports_the_configured_cpu_perception(self):
+        candidate = Path(__file__).resolve().parents[1] / "workflows/robohouse-marker-on-keyboard/workflow.json"
+        config = {**self.config, "workflow_path": str(candidate), "perception_mode": MARKER_RGBD}
+        self.config_path.write_text(json.dumps(config))
+        self.app = GaPPlayground(**read_config(self.config_path), hardware_control=False)
+        session = await self.connect()
+        self.assertTrue(session["read_only"])
+        self.assertIn("needs a reviewed setup", session["gap_launch_notice"])
+        method = session["configured_providers"][PROVIDER]["underlying_models"]["perception"]
+        self.assertEqual(method, {
+            "method": MARKER_RGBD, "input": "paired overhead RGB-D", "processor": "CPU", "model": None,
+        })
         self.wire.assert_not_called()
 
     def test_command_enabled_launcher_requires_recorder_before_serving(self):

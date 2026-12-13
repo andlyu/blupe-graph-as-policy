@@ -486,6 +486,8 @@ before any completion claim.
   graph from reusable skills. The researcher selected the Robo-house YAM arms.
   The initial candidate moves a block into a box. The researcher then selected
   placing the green marker onto the keyboard for the first physical demo.
+  On December 13 the researcher chose programmatic depth-based localization
+  for the marker. This variant uses overhead color and aligned depth on the CPU.
   The station setup and permitted motion scope still need physical review.
 - Selected model configuration (roles, providers, exact model IDs/versions or
   checkpoint revisions, inference settings, editable configuration location and
@@ -505,6 +507,9 @@ before any completion claim.
   [with the selected Vertex author](CONTROL-PREFLIGHT.md#generated-robo-house-block-and-box-workflow).
   The [marker-on-keyboard candidate](../workflows/robohouse-marker-on-keyboard/workflow.json)
   adapts the generated sequence to a reviewed placement surface.
+  The `green_marker_rgbd` setting selects the CPU detector with no perception
+  model for this specific task. [Localization evidence](CONTROL-PREFLIGHT.md#green-marker-rgb-d-localization)
+  records the live observation and the offline graph check.
   The [public read-only release](CONTROL-PREFLIGHT.md#public-preview-of-the-generated-workflow)
   loads this exact artifact and reports that the reviewed setup is missing.
   Its reviewed setup binding is pending.

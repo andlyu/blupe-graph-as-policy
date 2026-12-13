@@ -136,8 +136,16 @@ this check. Verify the box geometry and clear arm path separately.
 
 The [marker workflow](workflows/robohouse-marker-on-keyboard/workflow.json)
 uses the generated pick-and-place sequence with a surface placement check.
+Select `"perception_mode": "green_marker_rgbd"` in the playground configuration
+to run the marker detector on the host CPU. The detector segments a single green
+marker in the overhead RGB image and projects its aligned depth into the selected
+arm base. The graph detects the marker before sending its first command and
+calculates the pickup approach from that observation. This setting uses no
+perception model or GPU. Omit the reference-worker arguments for this mode.
+
 The setup file uses `placement_surface` for the destination. Its `center`
-is the center of the reviewed keyboard area on the support plane.
+is the center of the reviewed keyboard area on the support plane. The workflow
+calculates release and withdrawal relative to that area each run.
 `half_extents_m` gives the two planar half extents. `orientation` gives
 the planar axes and upward normal as a `{w,x,y,z}` unit quaternion.
 `contact_tolerance_m` gives the reviewed error allowance for the bottom
@@ -243,6 +251,7 @@ The reference tool uses the upstream `perceiving-objects` recipe with a single r
 | `robot_id`, `calibration_id` | The selected, registered YAM station and its reviewed calibration identifier. |
 | `task`, `workflow_path` | The reviewed prompt and path to its tool-only GaP `workflow.json`. |
 | `task_setup_path` | Optional path to the station measurements bound to the candidate. |
+| `perception_mode` | Optional `green_marker_rgbd` for CPU-based green-marker localization. |
 | `state_root` | A persistent, private directory for metadata and captured replay files. The browser sees public replay results through the native routes. |
 | `underlying_models` | Public provenance for graph generation and perception. Include selected and resolved model or checkpoint identifiers and relevant inference settings. Keep credentials out of this object. |
 

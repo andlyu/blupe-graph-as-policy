@@ -32,6 +32,7 @@ from remote_yam.providers import PolicyComplete
 from blupe_gap.author import (
     MODEL, REGION, UNBOUND_SETUP, bind_candidate, main as author_main, tool_catalog, write_candidate,
 )
+from blupe_gap.marker_rgbd import MARKER_RGBD
 from blupe_gap.policy import GraphAsPolicy, ObjectObservation, yam_tools
 from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
 from blupe_gap.task_setup import task_setup_snapshot
@@ -86,7 +87,7 @@ def reviewed_setup(station, calibration, *, arm="right", interior=None):
     }
 
 
-def overhead_bundle(report, captured_at, **metadata_changes):
+def overhead_bundle(report, captured_at, *, rgb=None, native=None, **metadata_changes):
     camera = report["cameras"]["top"]
     width, height = camera["image_size"]
     metadata = {
@@ -99,9 +100,11 @@ def overhead_bundle(report, captured_at, **metadata_changes):
         "T_color_depth": {"rotation": np.eye(3).tolist(), "translation_m": [0, 0, 0]},
         **metadata_changes,
     }
-    rgb = np.zeros((height, width, 3), dtype=np.uint8)
-    native = np.full((height, width), 600, dtype=np.uint16)
-    native[:6, :6] = 0
+    if rgb is None:
+        rgb = np.zeros((height, width, 3), dtype=np.uint8)
+    if native is None:
+        native = np.full((height, width), 600, dtype=np.uint16)
+        native[:6, :6] = 0
     return encode(rgb, native, reconstruct(native, metadata), metadata)
 
 
@@ -150,7 +153,8 @@ class ControlContract(unittest.TestCase):
         self.addCleanup(network.stop)
         self._policy_cleanup = self.enterContext(ExitStack())
 
-    def policy(self, station, graph, *, overhead=None, reference_perception=None, task_setup=None, **report_changes):
+    def policy(self, station, graph, *, overhead=None, reference_perception=None, task_setup=None,
+               perception_mode=None, **report_changes):
         # Every fixture uses one policy at a time. Release the previous worker
         # and collect its tool bindings before loading another MuJoCo model.
         self._policy_cleanup.close()
@@ -173,6 +177,7 @@ class ControlContract(unittest.TestCase):
             workflow_path=self.workflow_path, recording_root=self.root,
             robot_id=station, calibration_report=report, calibration_id=expected_calibration,
             overhead=overhead, reference_perception=reference_perception, task_setup=task_setup,
+            perception_mode=perception_mode,
         )
 
         def stop_and_join():
@@ -1062,7 +1067,7 @@ class ControlContract(unittest.TestCase):
         bound = self.root / "bound" / "workflow.json"
         bind_candidate(source, bound, definitions, task_setup_sha256=digest)
         graph = json.loads(bound.read_bytes())
-        for outcome in ("placed", "empty grasp", "off keyboard"):
+        for outcome in ("placed", "empty grasp", "off keyboard", "missing initial detection"):
             with self.subTest(outcome=outcome):
                 camera = ApiDepth("https://offline.invalid", robot_id=station)
                 perception = Mock(spec=ReferencePerception)
@@ -1071,6 +1076,8 @@ class ControlContract(unittest.TestCase):
                 perception.locate.side_effect = list(map(observed_marker, (
                     marker, marker, lifted, released,
                 )))
+                if outcome == "missing initial detection":
+                    perception.locate.side_effect = ReferencePerceptionUnavailable("Fixture marker not detected")
                 policy = self.policy(station, graph, overhead=camera, reference_perception=perception,
                                      task_setup=setup)
 
@@ -1080,6 +1087,13 @@ class ControlContract(unittest.TestCase):
 
                 self.sent.clear()
                 state = feedback(station)
+                if outcome == "missing initial detection":
+                    with (patch.object(camera, "read", side_effect=capture),
+                          patch.object(DepthSnapshot, "age", return_value=.05),
+                          self.assertRaisesRegex(NodeExecutionError, "Fixture marker not detected")):
+                        self.dispatch(policy, state)
+                    self.assertEqual(self.sent, [])
+                    continue
                 expected_fractions = [1., 1., 1., .3, .3]
                 if outcome != "empty grasp":
                     expected_fractions += [.3, 1., 1.]
@@ -1100,6 +1114,49 @@ class ControlContract(unittest.TestCase):
                     for point in body["waypoints"]:
                         self.assertEqual(point["right_joints_deg"], home["right_joints_deg"])
                         self.assertEqual(point["right_gripper"], home["right_gripper"])
+
+    def test_marker_rgbd_resolves_green_pixels_using_native_depth_and_rejects_ambiguity(self):
+        station = "robot-ba8413962083809c"
+        arm = "left"
+        graph = workflow({
+            "capture": tool("capture_overhead_rgbd"),
+            "marker": tool("locate_overhead_object", frame_id={"$ref": "capture.frame_id"},
+                           arm=arm, object_name="green pen"),
+        })
+        for scene in ("marker", "ambiguous", "missing depth", "square"):
+            with self.subTest(scene=scene):
+                camera = ApiDepth("https://offline.invalid", robot_id=station)
+                policy = self.policy(station, graph, overhead=camera, perception_mode=MARKER_RGBD)
+                report = policy._overhead_calibration
+                width, height = report["cameras"]["top"]["image_size"]
+                rgb = np.full((height, width, 3), 40, dtype=np.uint8)
+                native = np.full((height, width), 650, dtype=np.uint16)
+                marker_columns = slice(240, 260 if scene == "square" else 340)
+                rgb[300:320, marker_columns] = [50, 111, 44]
+                native[300:320, marker_columns] = 0 if scene == "missing depth" else 650
+                if scene == "ambiguous":
+                    rgb[350:370, 240:340] = [50, 111, 44]
+                home = feedback(station)
+                captured_at = home["observed_at"] + .005
+                frame = overhead_bundle(report, captured_at, rgb=rgb, native=native)
+                with (patch.object(camera, "read", return_value=frame),
+                      patch.object(DepthSnapshot, "age", return_value=.05)):
+                    if scene == "marker":
+                        self.complete(policy, home)
+                    else:
+                        with self.assertRaisesRegex(NodeExecutionError, {
+                            "ambiguous": "one distinct green marker",
+                            "missing depth": "too little measured depth",
+                            "square": "expected marker shape",
+                        }[scene]):
+                            self.dispatch(policy, home)
+                self.assertEqual(self.sent, [])
+                if scene == "marker":
+                    trace = policy._recordings / "gap-trace/node_data/marker/output.json"
+                    estimate = json.loads(trace.read_bytes())["obb"]
+                    expected = camera.decode(frame, report).measure(289, 309, arm=arm)["point_base_m"]
+                    np.testing.assert_allclose([estimate["center"][axis] for axis in "xyz"], expected, atol=.002)
+                    self.assertGreater(estimate["extent"]["x"], .035)
 
     def test_reviewed_setup_rejects_motion_on_the_other_arm(self):
         station = "yam-1"

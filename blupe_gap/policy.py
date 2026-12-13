@@ -30,6 +30,7 @@ from remote_yam.roboharness_control import ARMS, InputRejected, RoboHarnessContr
 from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
+from .marker_rgbd import MARKER_NAMES, MARKER_RGBD, MarkerNotFound, locate_green_marker
 from .reference_perception import ReferencePerception, ReferencePerceptionUnavailable, reference_camera
 from .task_setup import BoxTaskSetup, SurfaceTaskSetup, TaskSetup, task_setup_snapshot, validate_task_setup
 from .workflow import execute_workflow, prepare_workflow
@@ -177,7 +178,8 @@ class GraphAsPolicy(ProgramPacketBridge):
     def __init__(self, *, workflow_path: Path, recording_root: Path,
                  robot_id: str, calibration_report: dict, calibration_id: str,
                  underlying_models: dict | None = None, overhead: ApiDepth | None = None,
-                 reference_perception: ReferencePerception | None = None, task_setup: TaskSetup | None = None):
+                 reference_perception: ReferencePerception | None = None, task_setup: TaskSetup | None = None,
+                 perception_mode: str | None = None):
         self._init_packet_bridge()
         self._stop = Event()
         self._finished = Event()
@@ -187,6 +189,9 @@ class GraphAsPolicy(ProgramPacketBridge):
         self._settled_observation = None
         self._overhead = overhead
         self._reference_perception = reference_perception
+        self._marker_rgbd = perception_mode == MARKER_RGBD
+        if self._marker_rgbd and reference_perception is not None:
+            raise ValueError("Select one perception method for the marker workflow")
         self._overhead_frame = None
         self._located: dict[str, ObjectObservation] = {}
         self._verified_grasps: dict[str, str] = {}
@@ -211,7 +216,7 @@ class GraphAsPolicy(ProgramPacketBridge):
                 raise ValueError("Expected the configured station's overhead RGB-D camera")
             self._overhead_calibration = deepcopy(calibration_report)
         self.registry = yam_tools(
-            self, overhead=overhead is not None, reference=reference_perception is not None,
+            self, overhead=overhead is not None, reference=reference_perception is not None or self._marker_rgbd,
             task_setup=self._task_setup is not None,
             surface_setup=self._task_setup is not None and "placement_surface" in self._task_setup,
         )
@@ -406,11 +411,15 @@ class GraphAsPolicy(ProgramPacketBridge):
 
     def locate_overhead_object(self, frame_id: str, arm: str, object_name: str) -> LocatedObject:
         snapshot = self._overhead_snapshot(frame_id)
-        camera = reference_camera(snapshot, arm)
         self._report("perceiving_object", "Locating the requested object in calibrated overhead RGB-D.")
         try:
-            obb = self._reference_perception.locate(camera, object_name)
-        except ReferencePerceptionUnavailable as exc:
+            if self._marker_rgbd:
+                if object_name.strip().lower() not in MARKER_NAMES:
+                    raise MarkerNotFound("This RGB-D detector is configured for the green marker")
+                obb = locate_green_marker(snapshot, arm)
+            else:
+                obb = self._reference_perception.locate(reference_camera(snapshot, arm), object_name)
+        except (ReferencePerceptionUnavailable, MarkerNotFound) as exc:
             self._check_cancelled()
             raise RunEnded(str(exc)) from exc
         observation = self._require_stationary()
@@ -420,7 +429,7 @@ class GraphAsPolicy(ProgramPacketBridge):
             arm, object_name.strip(), frame_id, observation["step_id"], captured_at,
             deepcopy(obb), self._state(observation)[arm],
         )
-        self._report("executing_workflow", "Reference perception returned a calibrated object box.")
+        self._report("executing_workflow", "Perception returned a calibrated object box.")
         return {"detection_id": detection_id, "obb": obb, "arm": arm, "captured_at": captured_at}
 
     def _evidence_pair(self, prior_id: str, current_id: str) -> tuple[ObjectObservation, ObjectObservation]:
@@ -686,7 +695,7 @@ def yam_tools(policy: GraphAsPolicy | None = None, *, overhead: bool, reference:
         tools["project_overhead_pixel"] = "Measure an overhead surface point in one YAM arm base."
     if reference:
         if not overhead:
-            raise ValueError("Reference perception needs the calibrated overhead RGB-D camera")
+            raise ValueError("Object perception needs the calibrated overhead RGB-D camera")
         tools["locate_overhead_object"] = "Locate a named object as a 3D box in a selected YAM arm base."
         tools["verify_grasp"] = "Check that a detected object moved with the closing and lifting hand."
         if surface_setup:

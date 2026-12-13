@@ -1041,3 +1041,27 @@ The public HTTPS homepage, script and anonymous session returned HTTP 200.
 The session identified the marker task and its read-only mode and reported
 that the reviewed setup is pending. The physical marker run and replay
 remain unverified.
+
+## Green-marker RGB-D localization
+
+The researcher chose programmatic depth-based marker localization for this
+demo. The CPU detector segments green pixels in paired overhead RGB and
+projects their depth using the camera calibration for the selected arm. GaP
+uses the observed center to compute its pickup approach and the reviewed
+keyboard surface to compute release and withdrawal. The graph now requires
+initial detection before its first gripper command. Updated candidate SHA-256
+`f55a16fea95749ab5430930e43091290be89b4299515673587e9d65dcc3c5e54`.
+
+A fresh Robo-house frame captured at 16:35:32 UTC on December 13 contained
+one elongated green region. The detector estimated its visible 3D envelope
+at approximately 138 × 22 × 13 mm with center `[0.267, -0.160, 0.009]` m
+in the left arm base. The CPU processing took 0.0049 s, and the complete
+calibration, frame, and detection check took 2.366 s. This provisional
+camera estimate is evidence of localization. The reviewed grasp, keyboard
+surface, survey and physical verification are still pending.
+
+The offline regression used the pinned native RGB-D decoder and real GaP
+tool path. It rejected ambiguous and depthless detections and a square
+green object. The exact workflow regression verified zero actuator
+submissions when initial detection failed. The check made no model calls
+and recorded no live footage.

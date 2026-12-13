@@ -482,10 +482,6 @@
         ],
         [
           "setup",
-          "open_gripper"
-        ],
-        [
-          "open_gripper",
           "capture_initial"
         ],
         [
@@ -494,6 +490,10 @@
         ],
         [
           "locate_initial",
+          "open_gripper"
+        ],
+        [
+          "open_gripper",
           "approach_plan"
         ],
         [

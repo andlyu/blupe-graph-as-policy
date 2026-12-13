@@ -18,6 +18,7 @@ from remote_yam.integration_runs import IntegrationRuns
 from remote_yam.roboharness_replay import API as PUBLIC_CAMERA_ORIGIN, PublicCameraReplay
 
 from . import APPROACH, PROVIDER
+from .marker_rgbd import MARKER_NAMES, MARKER_RGBD
 from .policy import GraphAsPolicy
 from .task_setup import TaskSetup, validate_task_setup
 from .transport import GaPSessionAPI
@@ -89,7 +90,8 @@ def _native_script() -> bytes:
 class GaPPlayground(HostedRunner):
     def __init__(self, *, workflow_path: Path, task: str, calibration_id: str,
                  underlying_models: dict, session_api: str, robot_id: str,
-                 state_root: Path, reference_perception=None, task_setup: TaskSetup | None = None, **kwargs):
+                 state_root: Path, reference_perception=None, task_setup: TaskSetup | None = None,
+                 perception_mode: str | None = None, **kwargs):
         parsed = urlsplit(session_api)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
                 or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
@@ -97,14 +99,27 @@ class GaPPlayground(HostedRunner):
             raise ValueError("A supported BluPe YAM station and session backend are required")
         if not workflow_path.is_file() or not task.strip() or not calibration_id:
             raise ValueError("Configure the reviewed workflow, task and station calibration")
+        if perception_mode not in (None, MARKER_RGBD):
+            raise ValueError("Unknown Graph-as-Policy perception mode")
+        if perception_mode == MARKER_RGBD and reference_perception is not None:
+            raise ValueError("Select one perception method for the marker workflow")
         if task_setup is not None:
             validate_task_setup(task_setup, robot_id=robot_id, calibration_id=calibration_id)
+            if perception_mode == MARKER_RGBD and (
+                "placement_surface" not in task_setup or task_setup["object_name"].lower() not in MARKER_NAMES
+            ):
+                raise ValueError("Green-marker RGB-D requires the reviewed marker-and-surface setup")
         self.workflow_path = workflow_path
         self.task_setup = task_setup
         self.task_prompt = task.strip()
         self.calibration_id = calibration_id
         self.underlying_models = underlying_models.copy()
         self.reference_perception = reference_perception
+        self.perception_mode = perception_mode
+        if perception_mode == MARKER_RGBD:
+            self.underlying_models["perception"] = {
+                "method": MARKER_RGBD, "input": "paired overhead RGB-D", "processor": "CPU", "model": None,
+            }
         state_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.replays = PublicCameraReplay(
             state_root / "replays", robot_id=robot_id, origin=PUBLIC_CAMERA_ORIGIN, model=APPROACH,
@@ -173,6 +188,7 @@ class GaPPlayground(HostedRunner):
                 robot_id=self.robot_id, calibration_report=report, calibration_id=self.calibration_id,
                 underlying_models=self.underlying_models, overhead=depth,
                 reference_perception=self.reference_perception, task_setup=self.task_setup,
+                perception_mode=self.perception_mode,
             )
         except (ValueError, RuntimeError, OSError, PipelineError) as exc:
             raise RequestError(503, "Graph-as-Policy needs a valid workflow and station calibration. "

@@ -8,6 +8,7 @@ import sys
 
 import uvicorn
 
+from .marker_rgbd import MARKER_RGBD
 from .playground import GaPPlayground
 from .reference_perception import open_reference_perception
 from .reference_weights import checkpoint_revisions
@@ -19,7 +20,7 @@ def read_config(path: Path) -> dict:
     text_fields = ("workflow_path", "state_root", "task", "calibration_id",
                    "session_api", "robot_id", "public_origin")
     required = {*text_fields, "underlying_models"}
-    if not isinstance(config, dict) or not required <= set(config) <= required | {"task_setup_path"}:
+    if not isinstance(config, dict) or not required <= set(config) <= required | {"task_setup_path", "perception_mode"}:
         raise ValueError("Set the playground configuration fields: " + ", ".join(sorted(required)))
     if any(not isinstance(config[field], str) or not config[field].strip() for field in text_fields):
         raise ValueError("Playground configuration paths and labels must be nonempty strings")
@@ -48,6 +49,8 @@ def main():
     with ExitStack() as resources:
         try:
             config = read_config(args.config)
+            if config.get("perception_mode") == MARKER_RGBD and args.reference_skills:
+                parser.error("Use either green-marker RGB-D or the reference perception workers")
             app = GaPPlayground(**config, hardware_control=not args.read_only)
             if not args.read_only:
                 if not app.replays.ready():
