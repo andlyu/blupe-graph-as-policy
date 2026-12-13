@@ -77,6 +77,23 @@ Both reports lacked a controller safety hash. The pinned workspace files
 require swept collision checks. The deployed guard version and its
 predictive-contact rejection remain unverified at both stations.
 
+The documented public [API contract](https://yam-session-api.n5hthc3gj4cqy.us-east-1.cs.amazonlightsail.com/v1/contracts)
+and both public station observation routes returned HTTP 200 on
+December 12, 2026 at 10:33 p.m. Pacific. The contract includes schemas for
+trajectory submission, acknowledgement, progress, results and safety aborts.
+Both observations identified their source as hardware and exposed the
+readiness field names `homed` and `settled`. Their `safety` objects exposed
+`ok`, `estop_engaged`, and `reason`. These responses did not include a guard
+revision, safety configuration hash or predictive-contact attestation.
+
+The public [controller source](https://github.com/andlyu/blupe-playground-robot-controller/blob/a358d7e4018919e46f4e23678e05dd07adefb102/src/blupe_controller/runtime/YAM_control/hardware_safety.py)
+contains a swept collision guard. Before a physical test, match the selected
+station's deployed controller and calibrated safety configuration to its
+reviewed source. Verify the matching guard with existing station validation
+evidence or a controller test with actuator dispatch disabled. Public
+readiness telemetry alone cannot verify that binding. This read-only check
+opened no session and requested no imagery or movement.
+
 ## Browser fixture verification
 
 The linked shared harness README, checklist template and control contract

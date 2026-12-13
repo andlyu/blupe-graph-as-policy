@@ -483,13 +483,24 @@ before any completion claim.
   reference, per-role preferences and constraints; or no-model explanation):
   Asked in the integration chat before model-dependent work for graph-generation
   and perception choices. A hand-authored baseline using BluPe perception was
-  offered as an option. Selection is pending.
+  offered as an option. On December 12, 2026, reviewed the pinned generator's
+  preview default and offered the currently listed
+  [Vertex AI Gemini 3.1 Flash-Lite model ID](https://docs.cloud.google.com/gemini/platform/models/gemini/3-1-flash-lite)
+  as one generation option. For perception, offered the
+  [GaP quickstart stack](https://github.com/graph-robots/graph-as-policy/blob/main/examples/libero_quickstart/README.md)
+  of Grounding DINO, SAM3 and a hosted vision model, or an explicit BluPe
+  perception baseline. The upstream stack requires compatible GPU compute and
+  the selected hosted service requires provider access. Selection is pending.
 - Selected model configuration (roles, providers, exact model IDs/versions or
   checkpoint revisions, inference settings, editable configuration location and
   original-paper baseline versus replacement/comparison variants):
 - Model verification and run provenance (current availability/capability and
   compatibility checks, official sources/check date, run references, requested
   versus actually resolved identifiers, unresolved aliases and website evidence):
+  Google's catalog lists `gemini-3.1-flash-lite` for structured output and
+  function calling, both relevant to the pinned GaP generator. This was a
+  documentation check. Provider/account availability, actual resolved model
+  identifiers, checkpoint revisions and task performance are pending.
 - Final verification (reviewer/date, tested website URL and deployed revision,
   physical run reference):
 - Final checklist review (evidence for every item, replay links/timings, unmet
@@ -525,6 +536,11 @@ before any completion claim.
   before loading/running, completed stages and matching lifecycle evidence):
 - Failure/stall status and available recovery evidence:
 - Website URL:
+  Pending. The standalone launcher expects a dedicated HTTPS origin in front
+  of its loopback service. The existing
+  [BluPe hosting gallery](https://github.com/andlyu/blupe-remote-bots/blob/main/codex-runner/docs/hosted-works.md)
+  links to research playgrounds served at separate HTTPS origins. This
+  deployment still needs an origin.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
   Website deployment and deployed revision pending.
@@ -568,6 +584,8 @@ before any completion claim.
 - Remaining gaps: Model selection and validation, representative task workflow,
   deployed CI/release and station predictive-safety evidence, live playground
   and identity verification, a confirmed station/task scope, physical execution
-  and task outcome, the
-  matched run timing, recordings, and live and historical replay checks.
+  and task outcome, matched run timing, recordings, and live and historical
+  replay checks. The [read-only station evidence](CONTROL-PREFLIGHT.md#read-only-station-calibration-check)
+  documents the gap between public telemetry and a deployed collision-guard
+  attestation.
 
