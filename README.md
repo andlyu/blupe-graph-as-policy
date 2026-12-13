@@ -39,6 +39,8 @@ Workflows with an independent source of calibrated target coordinates can omit t
 
 The launcher uses the native BluPe queue, live viewer, Run, Stop and replay controls. The runs table makes replay browsing available without an embedding model. The launcher runs the offline suite before starting Uvicorn on loopback. The public deployment needs an HTTPS reverse proxy and FFmpeg on the runner host.
 
+The overhead replay starts after BluPe admits the run and can include the Home preparation period. It retains camera-source timestamps for comparison with the run timing panel.
+
 ```sh
 bash tools/serve.sh --config /path/to/operator-config.json --port 8080
 ```

@@ -172,3 +172,24 @@ offline suite. It passed 23 tests in 7.388 s with a 7.931 s command runtime.
 The failure fixtures used no live camera, session, or motion. Existing valid
 motion, correlated completion, Stop and one-attempt dispatch checks also
 passed. Deployed behavior is pending.
+
+## Replay capture at admission
+
+The GaP recorder now begins during preparation when the active attempt has a
+valid episode and either its matched `jetson_leased` event or a lease ID from
+a recovered snapshot. This makes it possible to retain startup Home footage.
+The fixture exercised the pinned lifecycle handler and recorder. It confirmed
+that a queued request and preparation without admission make zero camera
+reads, a foreign episode's admission does not open capture, a cached frame
+older than the capture window is omitted, and a response arriving after an
+attempt change is discarded.
+
+On December 12, 2026, the fresh pinned export and full offline suite passed.
+The final suite ran 26 tests in 7.348 s with a 7.920 s command runtime. A
+separate smoke test fed generated frames into the actual FFmpeg pipeline.
+The output contained seven frames in a 640 × 520 H.264 clip lasting 3.5 s,
+with camera reads during both admitted preparation and the running phase.
+These fixtures verify capture and evidence retention. The physical acceptance
+run still needs observed startup Home and first method-driven motion, an
+actual Run/Start record, matched queue evidence and review on the public
+website.

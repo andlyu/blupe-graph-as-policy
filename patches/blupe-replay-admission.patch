@@ -1,0 +1,86 @@
+--- a/codex-runner/src/remote_yam/controller.py
++++ b/codex-runner/src/remote_yam/controller.py
+@@ -802,6 +802,10 @@
+                 for key in ("state", "previous_state", "reason", "position", "depth"):
+                     if isinstance(payload.get(key), (str, int, float)):
+                         summary[key] = payload[key]
++                if (event_type == "lifecycle" and payload.get("state") == "preparing"
++                        and payload.get("reason") == "jetson_leased"
++                        and isinstance(event.get("episode_id"), str)):
++                    summary["episode_id"] = event["episode_id"]
+             self._run_events.append(summary)
+             self._run_events = self._run_events[-512:]
+         if event_type == "snapshot":
+--- a/codex-runner/src/remote_yam/roboharness_replay.py
++++ b/codex-runner/src/remote_yam/roboharness_replay.py
+@@ -79,10 +79,11 @@
+ 
+ 
+ class PublicCameraReplay:
+-    def __init__(self,root,*,robot_id,origin=API,model='RoboHarness'):
++    def __init__(self,root,*,robot_id,origin=API,model='RoboHarness',capture_preparation=False):
+         if origin!=API or robot_id not in ROBOTS:
+             raise ValueError('Public replay requires a registered BluPe station and fixed camera origin')
+         self.root=Path(root).resolve();self.robot_id=robot_id;self.model=model
++        self.capture_preparation=capture_preparation
+         self.source=CameraFrameSource(API,timeout_s=1,camera_names=('top',))
+         self.url=API+'/v1/robots/'+robot_id+'/cameras/top.jpg'
+ 
+@@ -107,6 +108,20 @@
+         temporary=work/'capture.next'
+         temporary.write_text(json.dumps(job,indent=2)+'\n')
+         temporary.replace(work/'capture.json')
++
++    def _admitted_for_capture(self,state):
++        if state['status']=='running':
++            return True
++        if not self.capture_preparation or state['status']!='preparing':
++            return False
++        # Reconnected snapshots have a lease ID. A canonical lease lifecycle
++        # event can arrive before the controller has that ID.
++        return bool(state.get('lease_id')) or any(
++            event.get('type')=='lifecycle' and event.get('state')=='preparing'
++            and event.get('reason')=='jetson_leased'
++            and event.get('episode_id')==state['episode_id']
++            for event in (state.get('run_summary') or {}).get('events',[])
++        )
+ 
+     def follow(self,controller,attempt,*,clock=time.time,sleep=time.sleep):
+         episode=None;encoder=None;work=None;capture_lock=None
+@@ -121,11 +136,12 @@
+             while clock()<deadline:
+                 state=controller.status()
+                 if state.get('attempt_id')!=attempt:return
+-                if state['status']=='running' and EPISODE.fullmatch(state.get('episode_id') or ''):
++                if EPISODE.fullmatch(state.get('episode_id') or '') and self._admitted_for_capture(state):
+                     episode=state['episode_id'];break
+                 if state['status'] not in {'queued','preparing'}:return
+                 sleep(.2)
+             if episode is None:raise RuntimeError('Queue wait exceeded replay preparation limit')
++            source_not_before=clock() if self.capture_preparation else None
+             work=Path(tempfile.mkdtemp(prefix='.pending-',dir=self.root))
+             capture_lock=(work/'.encode-lock').open('a+b')
+             fcntl.flock(capture_lock,fcntl.LOCK_EX)
+@@ -163,15 +179,21 @@
+             deadline=clock()+610
+             while clock()<deadline:
+                 state=controller.status()
+-                if state.get('attempt_id')!=attempt or state.get('episode_id')!=episode or state['status']!='running':break
++                if (state.get('attempt_id')!=attempt or state.get('episode_id')!=episode
++                        or not self._admitted_for_capture(state)):break
+                 tick=clock();frame=None
+                 try:
+                     candidate=self.source.fetch('top',self.url);stamp=candidate.source_captured_at
+                     if candidate.name!='top' or type(stamp) not in (int,float) or not math.isfinite(stamp) or not 0<=clock()-stamp<=2:
+                         raise ValueError('No fresh bounded source timestamp')
++                    if source_not_before is not None and stamp<source_not_before:
++                        raise ValueError('Camera frame predates this capture window')
+                     frame=candidate
+                 except Exception:job['partial']=True
+                 received=clock()
++                state=controller.status()
++                if (state.get('attempt_id')!=attempt or state.get('episode_id')!=episode
++                        or not self._admitted_for_capture(state)):break
+                 if origin is None:origin=received
+                 flush(received,inclusive=False)
+                 previous=(frame,received,capture_number);capture_number+=1

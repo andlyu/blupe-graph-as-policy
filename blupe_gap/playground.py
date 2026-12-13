@@ -70,6 +70,7 @@ class GaPPlayground(HostedRunner):
         state_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.replays = PublicCameraReplay(
             state_root / "replays", robot_id=robot_id, origin=PUBLIC_CAMERA_ORIGIN, model=APPROACH,
+            capture_preparation=True,
         )
         self._hosted_script = _native_script()
         super().__init__(

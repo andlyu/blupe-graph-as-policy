@@ -538,6 +538,9 @@ before any completion claim.
   verified visible stages and separate browser, server, queue and Home
   timestamps using synthetic events. Visual and backend correlation for a
   live physical run is pending.
+- Replay capture boundary evidence: The [admission regression](CONTROL-PREFLIGHT.md#replay-capture-at-admission)
+  verified preparation footage after admission with generated frames. Live
+  Home and first method-driven motion still need review at the deployed site.
 - GPU-startup UI evidence (startup shown after Run, actual readiness confirmed
   before loading/running, completed stages and matching lifecycle evidence):
 - Failure/stall status and available recovery evidence:

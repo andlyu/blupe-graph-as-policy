@@ -35,5 +35,6 @@ export_pin "$temp/export/blupe" "$runner_commit" https://github.com/andlyu/blupe
   patch --batch --forward -p1 < "$root/patches/blupe-no-actuator-retry.patch"
   patch --batch --forward -p1 < "$root/patches/blupe-playground-replay.patch"
   patch --batch --forward -p1 < "$root/patches/blupe-lifecycle-timestamps.patch"
+  patch --batch --forward -p1 < "$root/patches/blupe-replay-admission.patch"
 )
 mv "$temp/export" "$deps"
