@@ -68,6 +68,26 @@ bash tools/run.sh -m blupe_gap.author generate \
 
 The default path uses GaP's Vertex completion client with Application Default Credentials. Pass `--gcloud` to use the configured Google CLI identity for authoring. This path records the provider-reported model version for the coordinator and every subgraph. Use `--max-subgraphs` to limit how many subgraphs the coordinator can delegate. With `--gcloud`, the author makes one attempt for the coordinator and one for each approved subgraph. The command prints the resulting artifact's SHA-256. Review the candidate against the actual task and station before installing it as the playground's configured workflow.
 
+### Generate before the scene is measured
+
+Use `generate --unbound-task-setup` to give the authoring model the
+`yam.read_task_setup` schema before measured task data is available. The
+result is an unbound v3 candidate. Confirm its structure with
+`validate --unbound-task-setup`.
+
+The [generated Robo-house candidate](workflows/robohouse-block-in-box/workflow.json)
+uses this format. After a reviewer checks the candidate and measures the
+scene, bind the candidate to that setup:
+
+```sh
+bash tools/run.sh -m blupe_gap.author bind /path/to/unbound/workflow.json \
+  --task-setup /path/to/task-setup.json --output /path/to/bound/workflow.json
+```
+
+Binding records the reviewed setup hash and the original candidate hash
+while preserving the generated graph. The playground launcher requires the
+bound artifact and the same reviewed setup.
+
 ### Supply reviewed pick-and-place measurements
 
 Pass `--task-setup /path/to/task-setup.json` to the authoring `catalog`, `generate` and `validate` commands when the graph uses the measured pick-and-place setup. Set `task_setup_path` in the playground configuration to the same file. Generation supplies typed references to the authoring model and keeps the values in the runner. The hash of the setup travels with the candidate. The runner checks the hash and station calibration before queue entry and records a copy in the run artifact. Motion is restricted to the arm specified in the setup. Successful completion also requires a verified placement at the final settled command cursor using the reviewed object, box, and tolerances.
@@ -193,4 +213,4 @@ The reference tool uses the upstream `perceiving-objects` recipe with a single r
 | `state_root` | A persistent, private directory for metadata and captured replay files. The browser sees public replay results through the native routes. |
 | `underlying_models` | Public provenance for graph generation and perception. Include selected and resolved model or checkpoint identifiers and relevant inference settings. Keep credentials out of this object. |
 
-Paths can be relative to the operator configuration file. Verify the preflight and station requirements in the [integration checklist](docs/COMPLETION-CHECKLIST.md) before allowing a physical launch. Vertex probes for Gemini 3.1 Flash-Lite and the reference stack's Gemini 3.1 Pro Preview vision model passed. A surveyed station setup, the generated workflow, deployed perception and physical verification are pending.
+Paths can be relative to the operator configuration file. Verify the preflight and station requirements in the [integration checklist](docs/COMPLETION-CHECKLIST.md) before allowing a physical launch. Vertex probes for Gemini 3.1 Flash-Lite and the reference stack's Gemini 3.1 Pro Preview vision model passed. The generated workflow awaits binding to a surveyed station setup. Production perception and physical verification are pending.

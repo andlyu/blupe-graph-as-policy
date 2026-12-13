@@ -499,8 +499,10 @@ before any completion claim.
   still need live verification.
   The [reference skill bridge](CONTROL-PREFLIGHT.md#reference-perception-bridge)
   wires the pinned perception recipe into the runner as a named tool.
-  The [offline authoring check](CONTROL-PREFLIGHT.md#tool-only-graph-authoring)
-  verifies the generation candidate's handoff to the runner.
+  The [generated block-and-box workflow](../workflows/robohouse-block-in-box/workflow.json)
+  has passed the GaP loader and synthetic success and failure routes
+  [with the selected Vertex author](CONTROL-PREFLIGHT.md#generated-robo-house-block-and-box-workflow).
+  Its reviewed setup binding is pending.
   The [reviewed setup format](../README.md#supply-reviewed-pick-and-place-measurements)
   defines the calibrated measurements the graph needs. The actual scene
   measurements remain due. The [scene survey input check](CONTROL-PREFLIGHT.md#robo-house-scene-survey-inputs)
@@ -638,8 +640,8 @@ before any completion claim.
   / `B_home`, queue/GPU overlap `O_run`, excluded union, adjusted calculations and
   exception outcome if applicable (otherwise "none"):
 - Timed screen recording / matching physical run evidence and clock correlation:
-- Remaining gaps: Live graph generation, deployed reference vision access and
-  GPU tool bundles, representative task workflow,
+- Remaining gaps: Bind the generated candidate to a reviewed physical task
+  setup, deploy reference vision access and GPU tool bundles,
   repeat release checks after any runtime or validator change, deployed station predictive-safety evidence,
   command-enabled UI and identity verification, confirmed station/task scope, physical execution
   and task outcome, matched run timing, recordings, and live and historical

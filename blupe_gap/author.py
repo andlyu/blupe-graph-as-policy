@@ -23,6 +23,7 @@ MODEL = GRAPH_GENERATION_MODEL
 REGION = VERTEX_LOCATION
 TEMPERATURE = 0.3
 MAX_SUBGRAPHS = 12
+UNBOUND_SETUP = "unbound"
 
 CONTRACT = """You are authoring a GaP v3 robot workflow for BluPe's bounded YAM runner.
 Return only a JSON object. Work with the supplied station, arm and task details.
@@ -53,7 +54,10 @@ metres; rotation vectors use radians. An OrientedBoundingBox has center and
 extent Vec3s (half-extents), and an orientation Quaternion.
 """
 
-COORDINATOR = """Plan the task topology and subgraph contracts. Return:
+COORDINATOR = """Plan the task topology and subgraph contracts only.
+Describe each subgraph with inputs, outputs, exit and on_error. Its internal
+nodes, edges and conditional_edges are implemented in separate requests.
+Include a START edge in the root graph. Return:
 {
   "nodes": {"first": {"type":"subgraph","ref":"first"},
             "done":{"type":"end","status":"success"},
@@ -215,12 +219,28 @@ def write_candidate(output: Path, candidate: dict, registry, *, task_setup_sha25
     return hashlib.sha256(artifact).hexdigest()
 
 
+def bind_candidate(template: Path, output: Path, registry, *, task_setup_sha256: str) -> str:
+    artifact = template.read_bytes()
+    candidate = json.loads(artifact)
+    if (not isinstance(candidate, dict) or not isinstance(candidate.get("meta"), dict)
+            or candidate["meta"].get("task_setup_sha256") != UNBOUND_SETUP):
+        raise ValueError("Bind a workflow authored with --unbound-task-setup")
+    prepare_workflow(template, registry, task_setup_sha256=UNBOUND_SETUP)
+    candidate["meta"]["authoring_candidate_sha256"] = hashlib.sha256(artifact).hexdigest()
+    candidate["meta"]["task_setup_sha256"] = task_setup_sha256
+    return write_candidate(output, candidate, registry, task_setup_sha256=task_setup_sha256)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     catalog = actions.add_parser("catalog", help="Show the registered tool schemas offline")
     validate = actions.add_parser("validate", help="Check a workflow with the BluPe launch validator")
     validate.add_argument("workflow", type=Path)
+    bind = actions.add_parser("bind", help="Bind an unbound candidate to reviewed station measurements")
+    bind.add_argument("workflow", type=Path)
+    bind.add_argument("--task-setup", type=Path, required=True, help="Operator-reviewed station measurements")
+    bind.add_argument("--output", type=Path, required=True, help="New candidate named workflow.json")
     generate = actions.add_parser("generate", help="Compose a candidate through the selected Vertex model")
     generate.add_argument("--project-id", required=True, help="Authorized Vertex AI project")
     generate.add_argument("--task-file", required=True, type=Path, help="Reviewed station and task instructions")
@@ -231,18 +251,27 @@ def main():
                           help="Use the configured Google CLI identity and retain response model versions")
     generate.add_argument("--max-subgraphs", type=int, default=MAX_SUBGRAPHS,
                           help="Bound the number of model-authored subgraphs")
-    for action in (catalog, validate, generate):
-        action.add_argument("--task-setup", type=Path, help="Operator-reviewed station measurements")
+    catalog.add_argument("--task-setup", type=Path, help="Operator-reviewed station measurements")
+    for action in (validate, generate):
+        setup_choice = action.add_mutually_exclusive_group()
+        setup_choice.add_argument("--task-setup", type=Path, help="Operator-reviewed station measurements")
+        setup_choice.add_argument("--unbound-task-setup", action="store_true",
+                                  help="Use the reviewed setup schema without binding physical measurements")
     args = parser.parse_args()
 
     try:
         setup_sha256 = task_setup_snapshot(load_task_setup(args.task_setup))[1] if args.task_setup else None
+        if getattr(args, "unbound_task_setup", False):
+            setup_sha256 = UNBOUND_SETUP
         registry = yam_tools(overhead=True, reference=True, task_setup=setup_sha256 is not None)
         if args.action == "catalog":
             print(json.dumps(tool_catalog(registry), indent=2))
         elif args.action == "validate":
             prepare_workflow(args.workflow, registry, task_setup_sha256=setup_sha256)
             print(f"Validated {args.workflow}")
+        elif args.action == "bind":
+            checksum = bind_candidate(args.workflow, args.output, registry, task_setup_sha256=setup_sha256)
+            print(f"Bound candidate {args.output}\nSHA-256 {checksum}")
         else:
             if args.output.name != "workflow.json" or args.output.exists():
                 parser.error("Set --output to a new workflow.json path")
@@ -256,6 +285,9 @@ def main():
             if not task:
                 parser.error("Provide the reviewed task and station details in --task-file")
 
+            if setup_sha256 == UNBOUND_SETUP:
+                task += ("\nThe measured setup is intentionally absent during authoring. "
+                         "Every scene measurement will come from yam.read_task_setup at runtime.")
             model_receipts = []
             if args.gcloud:
                 authorization = partial(bearer_headers, google_cli_token())

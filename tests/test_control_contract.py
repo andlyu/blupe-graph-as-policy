@@ -1,6 +1,7 @@
 """Exercise parsed GaP workflows through the actual YAM packet generator and serializer."""
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import gc
+import hashlib
 import io
 from importlib.util import module_from_spec, spec_from_file_location
 from itertools import product
@@ -28,7 +29,9 @@ from remote_yam.roboharness_control import MAX_JOINT_STEP_RAD
 from remote_yam.session import MAX_WAYPOINTS_PER_PACKET, SessionAPIError
 from remote_yam.providers import PolicyComplete
 
-from blupe_gap.author import MODEL, REGION, main as author_main, tool_catalog, write_candidate
+from blupe_gap.author import (
+    MODEL, REGION, UNBOUND_SETUP, bind_candidate, main as author_main, tool_catalog, write_candidate,
+)
 from blupe_gap.policy import GraphAsPolicy, yam_tools
 from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
 from blupe_gap.task_setup import task_setup_snapshot
@@ -249,6 +252,31 @@ class ControlContract(unittest.TestCase):
         policy = self.policy("yam-1", graph)
         self.complete(policy, feedback("yam-1"))
         self.assertEqual(self.sent, [])
+
+    def test_unbound_candidate_requires_the_later_reviewed_setup(self):
+        station = "robot-ba8413962083809c"
+        calibration = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_text())
+        setup = reviewed_setup(station, calibration["calibration_id"])
+        _, setup_sha256 = task_setup_snapshot(setup)
+        registry = yam_tools(overhead=True, reference=True, task_setup=True)
+        graph = workflow({"setup": tool("read_task_setup")})
+        graph["meta"] = {"task_setup_sha256": UNBOUND_SETUP, "authoring_provider": "fixture"}
+        template = self.root / "unbound/workflow.json"
+        write_candidate(template, graph, registry, task_setup_sha256=UNBOUND_SETUP)
+        with self.assertRaisesRegex(ValueError, "needs the reviewed task setup"):
+            self.policy(station, graph, task_setup=setup)
+        self.assertEqual(self.sent, [])
+
+        output = self.root / "bound/workflow.json"
+        checksum = bind_candidate(template, output, registry, task_setup_sha256=setup_sha256)
+        candidate = json.loads(output.read_bytes())
+        self.assertEqual(checksum, hashlib.sha256(output.read_bytes()).hexdigest())
+        self.assertEqual(candidate["nodes"], graph["nodes"])
+        self.assertEqual(candidate["meta"]["task_setup_sha256"], setup_sha256)
+        self.assertEqual(candidate["meta"]["authoring_candidate_sha256"],
+                         hashlib.sha256(template.read_bytes()).hexdigest())
+        self.assertEqual(candidate["meta"]["authoring_provider"], "fixture")
+        self.policy(station, candidate, task_setup=setup)
 
     def test_json_authoring_uses_the_runtime_catalog_and_produces_a_runnable_candidate(self):
         registry = yam_tools(overhead=True, reference=True)
