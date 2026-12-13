@@ -29,12 +29,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path, help="Operator-owned playground JSON")
     parser.add_argument("--port", type=int, default=8080, help="Loopback port for the HTTPS reverse proxy")
+    parser.add_argument("--read-only", action="store_true", help="Serve the playground without admitting robot runs")
     args = parser.parse_args()
     try:
         config = read_config(args.config)
-        app = GaPPlayground(**config, hardware_control=True)
+        app = GaPPlayground(**config, hardware_control=not args.read_only)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
+    if not args.read_only and not app.replays.ready():
+        parser.error("Physical runs require FFmpeg for replay recording. Install FFmpeg or use --read-only.")
     uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
 
 

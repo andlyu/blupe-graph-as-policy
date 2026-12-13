@@ -1,6 +1,8 @@
 """Exercise the native playground routes without a robot or provider connection."""
 
+from contextlib import redirect_stderr
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
@@ -12,7 +14,7 @@ from unittest.mock import Mock, patch
 from remote_yam.submission_log import LoggedEvents
 
 from blupe_gap import APPROACH, PROVIDER
-from blupe_gap.__main__ import read_config
+from blupe_gap.__main__ import main, read_config
 from blupe_gap.playground import GaPPlayground
 
 from test_control_contract import FIXTURES, tool, workflow
@@ -93,6 +95,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertLess(html.index(b"/static/graph-as-policy.js"), html.index(b"/static/hosted.js"))
         self.assertIn(b'id="pastRunsCloudView" hidden disabled', html)
         self.assertIn(b'id="gapRunTiming" hidden open', html)
+        self.assertIn(b'href="https://github.com/andlyu/blupe-graph-as-policy"', html)
         status, _, js = await self.request("GET", "/static/hosted.js")
         self.assertEqual(status, 200)
         self.assertNotRegex(js, rb"mailto:|tel:\+")
@@ -212,7 +215,44 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.app.replays, "ready", return_value=False):
             status, _, body = await self.request("POST", "/api/run", payload=self.payload())
         self.assertEqual(status, 503)
-        self.assertIn(b"replay readiness", body)
+        self.assertIn(b"Replay recording is unavailable", body)
+        self.wire.assert_not_called()
+
+    async def test_read_only_launcher_serves_without_ffmpeg_and_refuses_run(self):
+        args = ["blupe_gap", "--config", str(self.config_path), "--port", "8081", "--read-only"]
+        with (patch("sys.argv", args),
+              patch("remote_yam.roboharness_replay.PublicCameraReplay.ready", return_value=False),
+              patch("blupe_gap.__main__.uvicorn.run") as serve):
+            main()
+        serve.assert_called_once()
+        self.app = serve.call_args.args[0]
+        self.addCleanup(shutil.rmtree, self.app.root, True)
+        self.assertEqual(serve.call_args.kwargs["host"], "127.0.0.1")
+        self.assertEqual(serve.call_args.kwargs["port"], 8081)
+        session = await self.connect()
+        self.assertTrue(session["read_only"])
+        visitor = next(iter(self.app.visitors.values()))
+        with patch.object(visitor.controller, "join_and_run") as admit:
+            status, _, body = await self.request("POST", "/api/run", payload=self.payload())
+        self.assertEqual(status, 503)
+        self.assertIn(b"playground is read-only", body)
+        admit.assert_not_called()
+        self.wire.assert_not_called()
+
+    def test_command_enabled_launcher_requires_recorder_before_serving(self):
+        args = ["blupe_gap", "--config", str(self.config_path)]
+        errors = io.StringIO()
+        with (patch("sys.argv", args),
+              patch("blupe_gap.__main__.GaPPlayground", return_value=self.app) as make_app,
+              patch.object(self.app.replays, "ready", return_value=False),
+              patch("blupe_gap.__main__.uvicorn.run") as serve,
+              redirect_stderr(errors),
+              self.assertRaises(SystemExit) as result):
+            main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertTrue(make_app.call_args.kwargs["hardware_control"])
+        self.assertIn("Physical runs require FFmpeg", errors.getvalue())
+        serve.assert_not_called()
         self.wire.assert_not_called()
 
     async def test_anonymous_replay_history_and_range_read_for_registered_episode(self):

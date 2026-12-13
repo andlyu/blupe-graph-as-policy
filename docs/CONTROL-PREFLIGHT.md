@@ -212,3 +212,20 @@ labelled server launch start and validation completion. The browser test also
 confirmed the later queue, Home, graph, and motion-wait stages, Stop, and fixture
 replay playback and seek. All 27 offline tests passed. The check used generated
 video and synthetic timestamps, identity, and queue events.
+
+## Staged deployment startup
+
+The launcher accepts `--read-only` for deployment checks. The native
+playground displays a read-only notice and disables Run. The application
+also rejects an authenticated Run request before admission. Command-enabled
+startup checks for FFmpeg before starting the listener, and the Run route
+checks recorder availability again. The playground links to the GaP
+repository for its source.
+
+On December 12, 2026, the full offline suite passed all 29 tests (7.505 s
+test time, 8.069 s command time). A local HTTPS reverse-proxy fixture sent
+Chromium through the actual launcher, with FFmpeg reported unavailable and
+external networking blocked. The browser showed the source link and disabled
+Run. Its direct Run request with a valid local session token returned HTTP 503
+with the read-only explanation. The local browser command took 0.887 s. No
+public origin, backend, camera, or robot was used in this check.

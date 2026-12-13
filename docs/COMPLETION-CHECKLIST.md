@@ -552,6 +552,9 @@ before any completion claim.
   [BluPe hosting gallery](https://github.com/andlyu/blupe-remote-bots/blob/main/codex-runner/docs/hosted-works.md)
   links to research playgrounds served at separate HTTPS origins. This
   deployment still needs an origin.
+- Deployment startup evidence: The [read-only HTTPS check](CONTROL-PREFLIGHT.md#staged-deployment-startup)
+  verified the local launcher behind a proxy, including the link to this
+  source and the server-side Run gate. Public deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
   Website deployment and deployed revision pending.

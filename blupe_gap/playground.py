@@ -45,6 +45,8 @@ def _native_script() -> bytes:
         (b"message(launchVersion === null ? error.message : '', launchVersion === null);",
          b"message(error.message, true);"),
         (b"'Reviewing prompt'", b"'Checking run setup'"),
+        (b"Read-only local preview. Relaunch without --read-only to run tasks.",
+         b"Read-only playground. Robot runs are disabled."),
         (b"  function render(state) {",
          b"  function render(state) {\n    window.yamApplication?.observeRunTiming?.(state, $);"),
         (b"function showInlineRunStage(status, initial = false)",
@@ -101,7 +103,9 @@ class GaPPlayground(HostedRunner):
         native = super().page()
         marker = b'<script src="/static/hosted.js?'
         status = b'<p id="message" role="status" aria-live="polite">Connecting to your browser session\xe2\x80\xa6</p>'
-        if native.count(marker) != 1 or native.count(status) != 1:
+        source = (b'<a href="https://github.com/andlyu/blupe-remote-yam#run-the-blupe-playground-locally" '
+                  b'target="_blank" rel="noopener noreferrer">Run locally')
+        if native.count(marker) != 1 or native.count(status) != 1 or native.count(source) != 2:
             raise RuntimeError("The pinned BluPe playground asset hook changed")
         return native.replace(
             marker, b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker,
@@ -110,6 +114,9 @@ class GaPPlayground(HostedRunner):
             b'<summary>Recorded run timing</summary><ul id="gapRunTimingItems"></ul></details>',
         ).replace(
             b'<button id="pastRunsCloudView"', b'<button id="pastRunsCloudView" hidden disabled',
+        ).replace(
+            source, b'<a href="https://github.com/andlyu/blupe-graph-as-policy" '
+                    b'target="_blank" rel="noopener noreferrer">GaP source code',
         )
 
     async def public_extension(self, scope, receive, send, headers):
@@ -146,8 +153,10 @@ class GaPPlayground(HostedRunner):
 
     def validate_launch(self, visitor, payload, paid):
         super().validate_launch(visitor, payload, paid)
-        if not self.hardware_control or not self.replays.ready():
-            raise RequestError(503, "The Graph-as-Policy runner is unavailable. Check station and replay readiness.")
+        if not self.hardware_control:
+            raise RequestError(503, "This Graph-as-Policy playground is read-only.")
+        if not self.replays.ready():
+            raise RequestError(503, "Replay recording is unavailable. Check that FFmpeg is installed.")
         if payload.get("provider") != PROVIDER or payload.get("model") != APPROACH:
             raise RequestError(400, "Choose Graph-as-Policy")
         prompt = payload.get("prompt")
