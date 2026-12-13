@@ -135,6 +135,35 @@ The command took 1.46 s with zero actuator calls. Current live guard binding,
 collision geometry, camera accuracy and physical station readiness still
 need separate evidence.
 
+### Robo-house scene survey inputs
+
+On December 13, 2026, the public calibration and observation routes and
+the advertised overhead RGB-D route each returned HTTP 200. The pinned
+BluPe decoder validated one paired 640 × 480 frame from
+`/v1/robots/robot-ba8413962083809c/cameras/top.rgbd-native.zip`. Its
+age after decoding was 1.654 s. Valid depth covered 85.9 percent of the
+image. The bundle held 107,129 bytes, and the three-request command took
+2.90 s. The check retained numeric diagnostics. The public overhead view
+showed a keyboard, several loose objects, and a blue container. The task
+block, receiving interior, and unobstructed arm path remain unconfirmed.
+
+The report retained calibration ID
+`40a9220259748447f0564404fbc0aa40e236786182992895cef9ee0e51f88f11`
+and `extrinsics_provisional: true`. Its status was
+`experimental_requires_fresh_validation`. The observation reported
+`DISABLED`, `hardware_not_initialized`, `homed: false` and `settled: false`.
+The frame confirms availability and identity of the measurement input.
+Independent measurements at the grasp and placement locations are still
+needed to establish depth and arm-base accuracy.
+
+For the [reviewed task setup](../README.md#supply-reviewed-pick-and-place-measurements),
+use the intended block and stationary box on a clear surface. Record the
+selected arm, exact calibration ID, independent physical reference near each
+task location, measured box interior and reviewed tool clearances. Use the
+independent measurements to choose placement and grasp tolerances. Confirm
+the staged scene and route before installing the task file in the
+command-enabled runner.
+
 ## Browser fixture verification
 
 The linked shared harness README, checklist template and control contract

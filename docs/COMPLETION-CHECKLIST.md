@@ -503,7 +503,9 @@ before any completion claim.
   verifies the generation candidate's handoff to the runner.
   The [reviewed setup format](../README.md#supply-reviewed-pick-and-place-measurements)
   defines the calibrated measurements the graph needs. The actual scene
-  measurements remain due.
+  measurements remain due. The [scene survey input check](CONTROL-PREFLIGHT.md#robo-house-scene-survey-inputs)
+  verified a fresh overhead RGB-D bundle and recorded the calibration and
+  scene evidence still needed.
 - Model verification and run provenance (current availability/capability and
   compatibility checks, official sources/check date, run references, requested
   versus actually resolved identifiers, unresolved aliases and website evidence):
