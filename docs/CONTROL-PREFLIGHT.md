@@ -107,6 +107,14 @@ Public observation reported `DISABLED`, `hardware_not_initialized`,
 `homed: false` and `settled: false`. The local operator also reported
 `DISABLED`, drives disabled and torque-off verified.
 
+On December 13, a follow-up observation returned `queue_ready: true` while
+the controller was disabled, uninitialized and unhomed. The researcher
+confirmed that the station starts work after queue admission. The
+[shared runner's trial plan](https://github.com/andlyu/blupe-remote-bots/blob/5d8e056c47ea837a78dd8b9f6e05f08847b48e18/codex-runner/integrations/dream-brightness/evidence/TRIAL-PLAN.md)
+documents that normal queue admission owns initialization and Home. Treat
+this pre-queue state as idle. The live acceptance run must still verify
+the admitted lease and matching settled Home before GaP sends motion.
+
 The installed operator source statically loads the named safety configuration
 and constructs a guard with forward-kinematics and collision callbacks.
 The installed source and default configuration predated the listener's
@@ -634,3 +642,25 @@ memory, and 5,236 MiB of available space on the temporary filesystem. The
 two primary weights total about 4,180 MiB, leaving about 1 GiB for worker
 environments and temporary installation files on that filesystem. The
 station inventory was read-only.
+
+### CPU perception preflight
+
+On December 13, 2026, the two locked image-worker environments installed
+on an Apple Silicon test machine. Grounding DINO Base loaded the pinned
+`12bdfa3120f3e7ec7b434d90674b3396eccf88eb` weights and detected the
+generated blue rectangle in all three 640 × 480 images through the real
+GaP tool RPC. The cold tool call took 36.62 s. The two warm calls took
+2.15 s and 2.19 s with four CPU threads. The command took 42.78 s. The
+benchmark used no station images or Vertex AI requests.
+
+The pinned SAM3 package (`b26a5f330e05d321afb39d01d3d4881f258f65ff`)
+failed at import on macOS because the image import path requires Triton.
+The pinned tool wrapper also creates its image processor with CUDA as
+the default device. The [upstream CPU compatibility change](https://github.com/facebookresearch/sam3/pull/627)
+remains open. The measured DINO result establishes CPU execution for
+that worker. SAM3 CPU execution and whole-stack timing remain unverified.
+
+The existing public web host reported two CPUs, 1,311,116 kB of
+available RAM, and a 384 MiB memory cap for the public GaP service.
+Full perception requires a compatible environment with headroom for the
+model workers. The public site is still using its read-only launcher.
