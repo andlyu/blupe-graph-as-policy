@@ -3,10 +3,10 @@
 On December 12, 2026, `bash tools/run.sh -m unittest discover -s tests -v`
 passed nine tests in the standalone checkout. The test process took 6.300 s
 and the full command took 6.94 s. The local run used the existing BluPe Python
-3.14 environment with NumPy 2.5.2, SciPy 1.18.1 and MuJoCo 3.12.0. The GitHub
-workflow installs the declared Python 3.12 dependencies and runs the same
-suite. Keep the deployment gate open until its required check has passed on
-the deployed revision.
+3.14 environment with NumPy 2.5.2, SciPy 1.18.1 and MuJoCo 3.12.0. The [GitHub Actions
+run](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49074541012)
+passed on `cf6b7de1cebcce7aa1bce1ff6c8a19dd819c2e53` using the declared Python
+3.12 environment. A release still needs station and deployed revision evidence.
 
 The preflight used GaP `e572392cce48475d1ca4ba0f564d306e437a69cc` and BluPe
 `5d8e056c47ea837a78dd8b9f6e05f08847b48e18`. The BluPe source export includes
@@ -39,3 +39,8 @@ Robo-house calibration and gateway configuration still require verification.
 This run used synthetic feedback and transport. It made zero robot or model
 connections, joined zero queues, submitted zero physical motion requests and
 did no camera capture. Physical task and simulation verification are pending.
+
+The pinned FK/IK model disables contact for the arm meshes and end-effector
+geometries. The adapter preserves BluPe's existing local check and canonical
+gateway path. Physical predictive-contact rejection still requires evidence
+from the selected station's deployed safety configuration before a task run.

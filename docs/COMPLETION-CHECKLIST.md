@@ -528,6 +528,8 @@ before any completion claim.
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
+  GitHub reports the [source repository](https://github.com/andlyu/blupe-graph-as-policy)
+  public. Website and demo materials await a deployment and physical run.
 - User-directed visibility exceptions (write "none", or affected materials/scope,
   current visibility, explicit user instruction/change, date and reference):
 - Physical-test authorization/scope (source path/heading or commit URL, website
@@ -561,7 +563,8 @@ before any completion claim.
   exception outcome if applicable (otherwise "none"):
 - Timed screen recording / matching physical run evidence and clock correlation:
 - Remaining gaps: Model selection and validation, representative task workflow,
-  deployed CI/release evidence, live playground and identity verification,
-  a confirmed station/task scope, physical execution and task outcome, the
+  deployed CI/release and station predictive-safety evidence, live playground
+  and identity verification, a confirmed station/task scope, physical execution
+  and task outcome, the
   matched run timing, recordings, and live and historical replay checks.
 
