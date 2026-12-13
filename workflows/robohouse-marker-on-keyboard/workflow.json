@@ -1,0 +1,648 @@
+{
+  "version": 3,
+  "meta": {
+    "name": "robohouse-marker-on-keyboard",
+    "description": "Place the green marker onto the keyboard at Robo-house.",
+    "authoring_provider": "vertex",
+    "authoring_coordinator_model_requested": "gemini-3.1-flash-lite",
+    "authoring_subgraph_model_requested": "gemini-3.1-flash-lite",
+    "authoring_region": "global",
+    "authoring_temperature": "0.3 coordinator, 0.15 subgraph, 0 bindings",
+    "authoring_model_resolutions": "{\"coordinator\": \"gemini-3.1-flash-lite\", \"subgraphs\": {\"pick_and_place\": \"gemini-3.1-flash-lite\"}}",
+    "task_setup_sha256": "unbound",
+    "authoring_method": "Gemini-authored pick-and-place sequence adapted to a reviewed placement surface",
+    "source_workflow_sha256": "7bb03b768d4e37c774adcd40dc08526022b6b4b7ec7639591365b0d09ec8e6c7"
+  },
+  "nodes": {
+    "run": {
+      "type": "subgraph",
+      "ref": "pick_and_place"
+    },
+    "done": {
+      "type": "end",
+      "status": "success"
+    },
+    "abort": {
+      "type": "end",
+      "status": "failure"
+    }
+  },
+  "edges": [
+    [
+      "START",
+      "run"
+    ]
+  ],
+  "conditional_edges": {
+    "run": {
+      "router_field": "_exit",
+      "mapping": {
+        "placed": "done",
+        "rejected": "abort",
+        "error": "abort"
+      }
+    }
+  },
+  "subgraphs": {
+    "pick_and_place": {
+      "exit": {
+        "success_values": [
+          "placed",
+          "rejected"
+        ]
+      },
+      "on_error": "error",
+      "skill": "pick_and_place",
+      "inputs": {},
+      "outputs": {},
+      "nodes": {
+        "setup": {
+          "type": "tool",
+          "tool": "yam.read_surface_setup",
+          "inputs": {}
+        },
+        "open_gripper": {
+          "type": "tool",
+          "tool": "yam.set_gripper",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "fraction": {
+              "$ref": "setup.open_fraction"
+            }
+          }
+        },
+        "capture_initial": {
+          "type": "tool",
+          "tool": "yam.capture_overhead_rgbd",
+          "inputs": {}
+        },
+        "locate_initial": {
+          "type": "tool",
+          "tool": "yam.locate_overhead_object",
+          "inputs": {
+            "frame_id": {
+              "$ref": "capture_initial.frame_id"
+            },
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "object_name": {
+              "$ref": "setup.object_name"
+            }
+          }
+        },
+        "approach_plan": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "locate_initial.obb.center"
+            },
+            "offset_m": {
+              "$ref": "setup.approach_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "approach_move": {
+          "type": "tool",
+          "tool": "yam.adjust_pose",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "delta_m": {
+              "$ref": "approach_plan.delta_m"
+            },
+            "rotation_vector_rad": {
+              "$ref": "approach_plan.rotation_vector_rad"
+            }
+          }
+        },
+        "approach_check": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "locate_initial.obb.center"
+            },
+            "offset_m": {
+              "$ref": "setup.approach_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "grasp_plan": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "locate_initial.obb.center"
+            },
+            "offset_m": {
+              "$ref": "setup.grasp_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "grasp_move": {
+          "type": "tool",
+          "tool": "yam.adjust_pose",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "delta_m": {
+              "$ref": "grasp_plan.delta_m"
+            },
+            "rotation_vector_rad": {
+              "$ref": "grasp_plan.rotation_vector_rad"
+            }
+          }
+        },
+        "grasp_check": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "locate_initial.obb.center"
+            },
+            "offset_m": {
+              "$ref": "setup.grasp_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "capture_pre_close": {
+          "type": "tool",
+          "tool": "yam.capture_overhead_rgbd",
+          "inputs": {}
+        },
+        "locate_pre_close": {
+          "type": "tool",
+          "tool": "yam.locate_overhead_object",
+          "inputs": {
+            "frame_id": {
+              "$ref": "capture_pre_close.frame_id"
+            },
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "object_name": {
+              "$ref": "setup.object_name"
+            }
+          }
+        },
+        "close_gripper": {
+          "type": "tool",
+          "tool": "yam.set_gripper",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "fraction": {
+              "$ref": "setup.closed_fraction"
+            }
+          }
+        },
+        "lift_plan": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "locate_initial.obb.center"
+            },
+            "offset_m": {
+              "$ref": "setup.lift_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "lift_move": {
+          "type": "tool",
+          "tool": "yam.adjust_pose",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "delta_m": {
+              "$ref": "lift_plan.delta_m"
+            },
+            "rotation_vector_rad": {
+              "$ref": "lift_plan.rotation_vector_rad"
+            }
+          }
+        },
+        "lift_check": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "locate_initial.obb.center"
+            },
+            "offset_m": {
+              "$ref": "setup.lift_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "capture_lifted": {
+          "type": "tool",
+          "tool": "yam.capture_overhead_rgbd",
+          "inputs": {}
+        },
+        "locate_lifted": {
+          "type": "tool",
+          "tool": "yam.locate_overhead_object",
+          "inputs": {
+            "frame_id": {
+              "$ref": "capture_lifted.frame_id"
+            },
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "object_name": {
+              "$ref": "setup.object_name"
+            }
+          }
+        },
+        "verify_grasp": {
+          "type": "tool",
+          "tool": "yam.verify_grasp",
+          "inputs": {
+            "before_detection_id": {
+              "$ref": "locate_pre_close.detection_id"
+            },
+            "lifted_detection_id": {
+              "$ref": "locate_lifted.detection_id"
+            },
+            "minimum_lift_m": {
+              "$ref": "setup.minimum_lift_m"
+            },
+            "maximum_tracking_error_m": {
+              "$ref": "setup.maximum_tracking_error_m"
+            },
+            "maximum_hand_distance_m": {
+              "$ref": "setup.maximum_grasp_hand_distance_m"
+            },
+            "maximum_closed_fraction": {
+              "$ref": "setup.maximum_closed_fraction"
+            }
+          }
+        },
+        "release_plan": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "setup.placement_surface.center"
+            },
+            "offset_m": {
+              "$ref": "setup.release_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "release_move": {
+          "type": "tool",
+          "tool": "yam.adjust_pose",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "delta_m": {
+              "$ref": "release_plan.delta_m"
+            },
+            "rotation_vector_rad": {
+              "$ref": "release_plan.rotation_vector_rad"
+            }
+          }
+        },
+        "release_check": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "setup.placement_surface.center"
+            },
+            "offset_m": {
+              "$ref": "setup.release_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "release_gripper": {
+          "type": "tool",
+          "tool": "yam.set_gripper",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "fraction": {
+              "$ref": "setup.open_fraction"
+            }
+          }
+        },
+        "withdraw_plan": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "setup.placement_surface.center"
+            },
+            "offset_m": {
+              "$ref": "setup.withdraw_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "withdraw_move": {
+          "type": "tool",
+          "tool": "yam.adjust_pose",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "delta_m": {
+              "$ref": "withdraw_plan.delta_m"
+            },
+            "rotation_vector_rad": {
+              "$ref": "withdraw_plan.rotation_vector_rad"
+            }
+          }
+        },
+        "withdraw_check": {
+          "type": "tool",
+          "tool": "yam.plan_pose_step",
+          "inputs": {
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "target_position_m": {
+              "$ref": "setup.placement_surface.center"
+            },
+            "offset_m": {
+              "$ref": "setup.withdraw_offset_m"
+            },
+            "target_orientation": {
+              "$ref": "setup.tool_orientation"
+            }
+          }
+        },
+        "capture_final": {
+          "type": "tool",
+          "tool": "yam.capture_overhead_rgbd",
+          "inputs": {}
+        },
+        "locate_final": {
+          "type": "tool",
+          "tool": "yam.locate_overhead_object",
+          "inputs": {
+            "frame_id": {
+              "$ref": "capture_final.frame_id"
+            },
+            "arm": {
+              "$ref": "setup.arm"
+            },
+            "object_name": {
+              "$ref": "setup.object_name"
+            }
+          }
+        },
+        "verify_placement": {
+          "type": "tool",
+          "tool": "yam.verify_surface_placement",
+          "inputs": {
+            "grasp_detection_id": {
+              "$ref": "locate_lifted.detection_id"
+            },
+            "released_detection_id": {
+              "$ref": "locate_final.detection_id"
+            }
+          }
+        },
+        "placed": {
+          "type": "noop"
+        },
+        "rejected": {
+          "type": "noop"
+        }
+      },
+      "edges": [
+        [
+          "START",
+          "setup"
+        ],
+        [
+          "setup",
+          "open_gripper"
+        ],
+        [
+          "open_gripper",
+          "capture_initial"
+        ],
+        [
+          "capture_initial",
+          "locate_initial"
+        ],
+        [
+          "locate_initial",
+          "approach_plan"
+        ],
+        [
+          "approach_move",
+          "approach_check"
+        ],
+        [
+          "grasp_move",
+          "grasp_check"
+        ],
+        [
+          "capture_pre_close",
+          "locate_pre_close"
+        ],
+        [
+          "locate_pre_close",
+          "close_gripper"
+        ],
+        [
+          "close_gripper",
+          "lift_plan"
+        ],
+        [
+          "lift_move",
+          "lift_check"
+        ],
+        [
+          "capture_lifted",
+          "locate_lifted"
+        ],
+        [
+          "locate_lifted",
+          "verify_grasp"
+        ],
+        [
+          "release_move",
+          "release_check"
+        ],
+        [
+          "release_gripper",
+          "withdraw_plan"
+        ],
+        [
+          "withdraw_move",
+          "withdraw_check"
+        ],
+        [
+          "capture_final",
+          "locate_final"
+        ],
+        [
+          "locate_final",
+          "verify_placement"
+        ],
+        [
+          "placed",
+          "END"
+        ],
+        [
+          "rejected",
+          "END"
+        ]
+      ],
+      "conditional_edges": {
+        "approach_plan": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "grasp_plan",
+            "False": "approach_move"
+          }
+        },
+        "approach_check": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "grasp_plan",
+            "False": "approach_plan"
+          }
+        },
+        "grasp_plan": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "capture_pre_close",
+            "False": "grasp_move"
+          }
+        },
+        "grasp_check": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "capture_pre_close",
+            "False": "grasp_plan"
+          }
+        },
+        "lift_plan": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "capture_lifted",
+            "False": "lift_move"
+          }
+        },
+        "lift_check": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "capture_lifted",
+            "False": "lift_plan"
+          }
+        },
+        "verify_grasp": {
+          "router_field": "route",
+          "mapping": {
+            "verified": "release_plan",
+            "not_verified": "rejected"
+          }
+        },
+        "release_plan": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "release_gripper",
+            "False": "release_move"
+          }
+        },
+        "release_check": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "release_gripper",
+            "False": "release_plan"
+          }
+        },
+        "withdraw_plan": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "capture_final",
+            "False": "withdraw_move"
+          }
+        },
+        "withdraw_check": {
+          "router_field": "at_target",
+          "mapping": {
+            "True": "capture_final",
+            "False": "withdraw_plan"
+          }
+        },
+        "verify_placement": {
+          "router_field": "route",
+          "mapping": {
+            "verified": "placed",
+            "not_verified": "rejected"
+          }
+        }
+      }
+    }
+  }
+}

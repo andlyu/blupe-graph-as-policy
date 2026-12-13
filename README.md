@@ -30,6 +30,7 @@ To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT`, `B
 | --- | --- |
 | `yam.read_state` | Reads fresh, settled feedback for both arms. Returns positions in metres and rotation matrices in each arm's calibrated base frame, gripper fractions, and the matched cursor. |
 | `yam.read_task_setup` | With a reviewed task setup installed, reads typed station measurements for one arm and one pick-and-place scene. |
+| `yam.read_surface_setup` | Reads reviewed pickup geometry and the measured placement surface for a surface task. |
 | `yam.capture_overhead_rgbd` | Reads the fixed overhead camera's calibrated, aligned RGB and optical depth pair. Returns an opaque frame ID, source timestamp in Unix seconds, calibration ID, and image dimensions in pixels. |
 | `yam.project_overhead_pixel` | Requires the current `frame_id`, integer pixel coordinates `u`, `v` measured from the upper left, and `arm` (`left` or `right`). Returns a measured surface point in the selected arm's base frame in metres, along with optical depth and patch quality. |
 | `yam.locate_overhead_object` | With the reference stack enabled, takes the current `frame_id`, `arm` and a named `object_name`. Returns a detection ID, an oriented 3D box in the selected arm's base frame, and the capture timestamp. The box contains metre-valued center and half-extents and a scalar-first quaternion. |
@@ -37,6 +38,7 @@ To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT`, `B
 | `yam.adjust_pose` | Requires `arm` (`left` or `right`), a 3-vector `delta_m` with norm no greater than 0.10 m, and a 3-vector `rotation_vector_rad` with norm no greater than 0.5 rad. The trajectory also has to satisfy the registered workspace, IK, joint pacing and predictive-contact checks. |
 | `yam.set_gripper` | Requires `arm` and `fraction` in [0, 1], with 0 closed and 1 open. Preserves all joints and the other gripper. |
 | `yam.verify_grasp` | With reference perception enabled, compares `before_detection_id` and `lifted_detection_id` across a close and lift. Uses reviewed `minimum_lift_m`, `maximum_tracking_error_m`, `maximum_hand_distance_m`, and `maximum_closed_fraction` to check measured hand and object motion. |
+| `yam.verify_surface_placement` | Checks the released detection after withdrawal. Uses the reviewed footprint, support height, gripper threshold and minimum hand separation. |
 | `yam.verify_placement` | With reference perception enabled, compares a verified `grasp_detection_id` with a fresh `released_detection_id`. Uses the reviewed `box_interior` as an oriented 3D volume in the same arm base, plus `minimum_margin_m`, `minimum_open_fraction`, and `minimum_hand_distance_m`. Checks the observed envelope, opening and hand withdrawal. |
 
 Motion tools return the measured state after correlated settled completion. BluPe sends degree-valued joints with contiguous step IDs at 10 Hz. The adapter has no direct session capability. BluPe owns queue, lease, Home, hardware validation, Stop, and normal release. Motion failure aborts the graph. Trace files record graph execution and measured tool results.
@@ -129,6 +131,31 @@ measured point, the distance from the surveyed point and the tolerance result
 for both locations. It exits with status 1 if either reference misses the
 tolerance. Queue admission, motion, images on disk and model calls are outside
 this check. Verify the box geometry and clear arm path separately.
+
+### Place the green marker onto the keyboard
+
+The [marker workflow](workflows/robohouse-marker-on-keyboard/workflow.json)
+uses the generated pick-and-place sequence with a surface placement check.
+The setup file uses `placement_surface` for the destination. Its `center`
+is the center of the reviewed keyboard area on the support plane.
+`half_extents_m` gives the two planar half extents. `orientation` gives
+the planar axes and upward normal as a `{w,x,y,z}` unit quaternion.
+`contact_tolerance_m` gives the reviewed error allowance for the bottom
+of the marker relative to that plane. Supply all the common grasp, release,
+withdrawal and evidence fields in the chosen arm's base frame.
+
+```sh
+bash tools/run.sh -m blupe_gap.author validate \
+  workflows/robohouse-marker-on-keyboard/workflow.json --unbound-surface-setup
+bash tools/run.sh -m blupe_gap.author bind \
+  workflows/robohouse-marker-on-keyboard/workflow.json \
+  --task-setup /path/to/reviewed-marker-task-setup.json --output /path/to/bound/workflow.json
+```
+
+Survey two independent references around the marker pickup and the keyboard
+placement area before binding. The graph accepts placement only when the
+marker footprint fits the reviewed surface, its measured bottom is within
+the contact tolerance, and the open gripper is clear at the final cursor.
 
 Use the Vertex diagnostic to verify both configured model roles on an authorized project. It sends one short text request and one generated color image. Its receipts record the provider-reported model version and the result of each check. Pass `--gcloud` to use the configured Google CLI identity for the diagnostic, or use Application Default Credentials.
 

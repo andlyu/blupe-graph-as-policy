@@ -6,12 +6,19 @@ import math
 from pathlib import Path
 from typing import TypedDict
 
-from gap_core.types import OrientedBoundingBox, Quaternion
+from gap_core.types import OrientedBoundingBox, Quaternion, Vec3
 from remote_yam.controller_workspace import workspace_for_robot
 from remote_yam.roboharness_control import ARMS, fields, number, vector
 
 
-class TaskSetup(TypedDict):
+class PlacementSurface(TypedDict):
+    center: Vec3
+    half_extents_m: list[float]
+    orientation: Quaternion
+    contact_tolerance_m: float
+
+
+class _PickAndPlaceSetup(TypedDict):
     robot_id: str
     calibration_id: str
     arm: str
@@ -25,13 +32,28 @@ class TaskSetup(TypedDict):
     maximum_tracking_error_m: float
     maximum_grasp_hand_distance_m: float
     maximum_closed_fraction: float
-    box_interior: OrientedBoundingBox
     release_offset_m: list[float]
     withdraw_offset_m: list[float]
     open_fraction: float
     minimum_margin_m: float
     minimum_open_fraction: float
     minimum_placement_hand_distance_m: float
+
+
+class BoxTaskSetup(_PickAndPlaceSetup):
+    box_interior: OrientedBoundingBox
+
+
+class SurfaceTaskSetup(_PickAndPlaceSetup):
+    placement_surface: PlacementSurface
+
+
+TaskSetup = BoxTaskSetup | SurfaceTaskSetup
+
+
+def _setup_fields(setup):
+    kind = SurfaceTaskSetup if isinstance(setup, dict) and "placement_surface" in setup else BoxTaskSetup
+    return kind.__annotations__
 
 
 def _quaternion(value: Quaternion, label: str) -> None:
@@ -42,7 +64,7 @@ def _quaternion(value: Quaternion, label: str) -> None:
 
 
 def validate_task_setup(setup: TaskSetup, *, robot_id: str, calibration_id: str) -> None:
-    fields(setup, TaskSetup.__annotations__)
+    fields(setup, _setup_fields(setup))
     for key in ("robot_id", "calibration_id", "object_name"):
         value = setup[key]
         if not isinstance(value, str) or not value or value.strip() != value:
@@ -55,17 +77,31 @@ def validate_task_setup(setup: TaskSetup, *, robot_id: str, calibration_id: str)
         vector(setup[key], 3, key)
     _quaternion(setup["tool_orientation"], "tool_orientation")
 
-    interior = setup["box_interior"]
-    fields(interior, ("center", "extent", "orientation"))
-    for key in ("center", "extent"):
-        fields(interior[key], "xyz")
-    for axis in "xyz":
-        number(interior["center"][axis], "box interior center")
-    _quaternion(interior["orientation"], "box interior orientation")
-    smallest_extent = min(number(interior["extent"][axis], "box interior half-extent") for axis in "xyz")
+    if "placement_surface" in setup:
+        surface = setup["placement_surface"]
+        fields(surface, PlacementSurface.__annotations__)
+        fields(surface["center"], "xyz")
+        for axis in "xyz":
+            number(surface["center"][axis], "placement surface center")
+        _quaternion(surface["orientation"], "placement surface orientation")
+        x, y = surface["orientation"]["x"], surface["orientation"]["y"]
+        if 1 - 2 * (x * x + y * y) <= 0:
+            raise ValueError("Placement surface normal must point upward in the arm base")
+        if number(surface["contact_tolerance_m"], "surface contact tolerance") <= 0:
+            raise ValueError("Surface contact tolerance must be positive")
+        smallest_extent = float(min(vector(surface["half_extents_m"], 2, "surface half-extents")))
+    else:
+        interior = setup["box_interior"]
+        fields(interior, ("center", "extent", "orientation"))
+        for key in ("center", "extent"):
+            fields(interior[key], "xyz")
+        for axis in "xyz":
+            number(interior["center"][axis], "box interior center")
+        _quaternion(interior["orientation"], "box interior orientation")
+        smallest_extent = min(number(interior["extent"][axis], "box interior half-extent") for axis in "xyz")
     margin = number(setup["minimum_margin_m"], "minimum_margin_m", 0)
     if margin >= smallest_extent:
-        raise ValueError("Placement margin must be smaller than every box interior half-extent")
+        raise ValueError("Placement margin must be smaller than every reviewed target half-extent")
 
     for key in ("minimum_lift_m", "maximum_grasp_hand_distance_m", "minimum_placement_hand_distance_m"):
         if number(setup[key], key) <= 0:
@@ -81,7 +117,7 @@ def validate_task_setup(setup: TaskSetup, *, robot_id: str, calibration_id: str)
 
 def load_task_setup(path: Path) -> TaskSetup:
     setup = json.loads(path.read_text(encoding="utf-8"))
-    fields(setup, TaskSetup.__annotations__)
+    fields(setup, _setup_fields(setup))
     validate_task_setup(setup, robot_id=setup["robot_id"], calibration_id=setup["calibration_id"])
     return setup
 

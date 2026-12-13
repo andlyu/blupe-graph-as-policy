@@ -241,7 +241,7 @@ class GaPPlayground(HostedRunner):
             meta = workflow.get("meta") if isinstance(workflow, dict) else None
             if isinstance(meta, dict) and meta.get("task_setup_sha256") == UNBOUND_SETUP:
                 data["gap_launch_notice"] = (
-                    "Read-only playground. This workflow needs a reviewed setup for the robot arm, block and box."
+                    "Read-only playground. This workflow needs a reviewed setup for the robot arm and work area."
                 )
         return {**data, "default_provider": PROVIDER,
                 "read_only": not self.hardware_control, "configured_providers": {PROVIDER: {

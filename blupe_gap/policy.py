@@ -31,7 +31,7 @@ from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
 from .reference_perception import ReferencePerception, ReferencePerceptionUnavailable, reference_camera
-from .task_setup import TaskSetup, task_setup_snapshot, validate_task_setup
+from .task_setup import BoxTaskSetup, SurfaceTaskSetup, TaskSetup, task_setup_snapshot, validate_task_setup
 from .workflow import execute_workflow, prepare_workflow
 
 
@@ -95,6 +95,15 @@ class PlacementEvidence(TypedDict):
     gripper_fraction: float
 
 
+class SurfacePlacementEvidence(TypedDict):
+    route: str
+    verified: bool
+    footprint_margin_m: float
+    bottom_height_m: float
+    hand_distance_m: float
+    gripper_fraction: float
+
+
 @dataclass(frozen=True)
 class ObjectObservation:
     arm: str
@@ -111,13 +120,22 @@ def _xyz(values: Vec3, label: str) -> np.ndarray:
     return vector([values[axis] for axis in "xyz"], 3, label)
 
 
-def _box_rotation(box: OrientedBoundingBox) -> np.ndarray:
-    orientation = box["orientation"]
+def _placement_rotation(orientation: Quaternion) -> np.ndarray:
     fields(orientation, "wxyz")
-    quat = vector([orientation[axis] for axis in "xyzw"], 4, "box orientation")
+    quat = vector([orientation[axis] for axis in "xyzw"], 4, "placement orientation")
     if not np.isclose(float(np.hypot.reduce(quat)), 1, rtol=0, atol=1e-5):
-        raise InputRejected("Expected a unit quaternion for box orientation; no motion sent")
+        raise InputRejected("Expected a unit quaternion for placement orientation; no motion sent")
     return Rotation.from_quat(quat).as_matrix()
+
+
+def _placement_geometry(obb: OrientedBoundingBox, center: Vec3, orientation: Quaternion):
+    relative_rotation = _placement_rotation(orientation).T
+    object_center = _xyz(obb["center"], "released object center")
+    local_center = relative_rotation @ (object_center - _xyz(center, "placement target center"))
+    # Project the observed envelope onto the axes of the reviewed target.
+    observed_extent = _xyz(obb["extent"], "released object half-extents")
+    envelope = np.abs(relative_rotation @ _placement_rotation(obb["orientation"])) @ observed_extent
+    return object_center, local_center, envelope
 
 
 class RunEnded(RuntimeError):
@@ -195,6 +213,7 @@ class GraphAsPolicy(ProgramPacketBridge):
         self.registry = yam_tools(
             self, overhead=overhead is not None, reference=reference_perception is not None,
             task_setup=self._task_setup is not None,
+            surface_setup=self._task_setup is not None and "placement_surface" in self._task_setup,
         )
         if workflow_path.name != "workflow.json":
             raise ValueError("A GaP artifact must be named workflow.json")
@@ -273,10 +292,16 @@ class GraphAsPolicy(ProgramPacketBridge):
     def read_state(self) -> YAMState:
         return self._state(self._fresh_state())
 
-    def read_task_setup(self) -> TaskSetup:
+    def read_task_setup(self) -> BoxTaskSetup:
         self._check_cancelled()
-        if self._task_setup is None:
-            raise ValueError("Configure reviewed task measurements before starting the workflow")
+        if self._task_setup is None or "box_interior" not in self._task_setup:
+            raise ValueError("Configure reviewed box measurements before starting the workflow")
+        return deepcopy(self._task_setup)
+
+    def read_surface_setup(self) -> SurfaceTaskSetup:
+        self._check_cancelled()
+        if self._task_setup is None or "placement_surface" not in self._task_setup:
+            raise ValueError("Configure a reviewed placement surface before starting the workflow")
         return deepcopy(self._task_setup)
 
     def plan_pose_step(self, arm: str, target_position_m: Vec3, offset_m: list[float] | None = None,
@@ -448,20 +473,32 @@ class GraphAsPolicy(ProgramPacketBridge):
             "gripper_fraction": gripper,
         }
 
-    def verify_placement(self, grasp_detection_id: str, released_detection_id: str,
-                         box_interior: OrientedBoundingBox, minimum_margin_m: float,
-                         minimum_open_fraction: float, minimum_hand_distance_m: float) -> PlacementEvidence:
+    def _placement_pair(self, grasp_detection_id: str, released_detection_id: str):
         self._placement_verified_step = None
         grasp, released = self._evidence_pair(grasp_detection_id, released_detection_id)
         if self._verified_grasps.get(grasp.arm) != grasp_detection_id:
             raise InputRejected("Placement evidence needs a verified grasp from this run")
+        return grasp, released
+
+    @staticmethod
+    def _release_evidence(grasp, released, object_center, open_required, distance_required):
+        hand_distance = float(np.linalg.norm(object_center - released.pose["position_m"]))
+        gripper = released.pose["gripper"]
+        released_from_hand = (gripper > grasp.pose["gripper"] and gripper >= open_required
+                              and hand_distance >= distance_required)
+        return released_from_hand, hand_distance, gripper
+
+    def verify_placement(self, grasp_detection_id: str, released_detection_id: str,
+                         box_interior: OrientedBoundingBox, minimum_margin_m: float,
+                         minimum_open_fraction: float, minimum_hand_distance_m: float) -> PlacementEvidence:
+        grasp, released = self._placement_pair(grasp_detection_id, released_detection_id)
         margin_required = number(minimum_margin_m, "minimum_margin_m", 0)
         open_required = number(minimum_open_fraction, "minimum_open_fraction", 0, 1)
         distance_required = number(minimum_hand_distance_m, "minimum_hand_distance_m", np.finfo(float).tiny)
         fields(box_interior, ("center", "extent", "orientation"))
         setup = self._task_setup
         if setup is not None and (
-            box_interior != setup["box_interior"] or margin_required != setup["minimum_margin_m"]
+            box_interior != setup.get("box_interior") or margin_required != setup["minimum_margin_m"]
             or open_required != setup["minimum_open_fraction"]
             or distance_required != setup["minimum_placement_hand_distance_m"]
         ):
@@ -469,22 +506,43 @@ class GraphAsPolicy(ProgramPacketBridge):
         half_size = _xyz(box_interior["extent"], "box interior half-extents")
         if np.any(half_size <= 0):
             raise InputRejected("Box interior needs three positive half-extents")
-        relative_rotation = _box_rotation(box_interior).T
-        center = _xyz(released.obb["center"], "released object center")
-        displacement = center - _xyz(box_interior["center"], "box interior center")
-        # Project the observed envelope onto each axis of the measured interior.
-        observed_extent = _xyz(released.obb["extent"], "released object half-extents")
-        envelope = np.abs(relative_rotation @ _box_rotation(released.obb)) @ observed_extent
-        margin = float(np.min(half_size - np.abs(relative_rotation @ displacement) - envelope))
-        hand_distance = float(np.linalg.norm(center - released.pose["position_m"]))
-        gripper = released.pose["gripper"]
-        verified = (gripper > grasp.pose["gripper"] and gripper >= open_required
-                    and margin >= margin_required and hand_distance >= distance_required)
+        center, local_center, envelope = _placement_geometry(
+            released.obb, box_interior["center"], box_interior["orientation"],
+        )
+        margin = float(np.min(half_size - np.abs(local_center) - envelope))
+        released_from_hand, hand_distance, gripper = self._release_evidence(
+            grasp, released, center, open_required, distance_required,
+        )
+        verified = released_from_hand and margin >= margin_required
         if verified:
             self._placement_verified_step = released.step_id
         return {
             "route": "verified" if verified else "not_verified", "verified": verified,
             "interior_margin_m": margin, "hand_distance_m": hand_distance, "gripper_fraction": gripper,
+        }
+
+    def verify_surface_placement(self, grasp_detection_id: str,
+                                 released_detection_id: str) -> SurfacePlacementEvidence:
+        grasp, released = self._placement_pair(grasp_detection_id, released_detection_id)
+        setup = self._task_setup
+        if setup is None or "placement_surface" not in setup:
+            raise InputRejected("Surface placement evidence requires a reviewed surface")
+        surface = setup["placement_surface"]
+        center, local_center, envelope = _placement_geometry(released.obb, surface["center"], surface["orientation"])
+        half_size = np.asarray(surface["half_extents_m"])
+        margin = float(np.min(half_size - np.abs(local_center[:2]) - envelope[:2]))
+        bottom_height = float(local_center[2] - envelope[2])
+        released_from_hand, hand_distance, gripper = self._release_evidence(
+            grasp, released, center, setup["minimum_open_fraction"], setup["minimum_placement_hand_distance_m"],
+        )
+        verified = (released_from_hand and margin >= setup["minimum_margin_m"]
+                    and abs(bottom_height) <= surface["contact_tolerance_m"])
+        if verified:
+            self._placement_verified_step = released.step_id
+        return {
+            "route": "verified" if verified else "not_verified", "verified": verified,
+            "footprint_margin_m": margin, "bottom_height_m": bottom_height,
+            "hand_distance_m": hand_distance, "gripper_fraction": gripper,
         }
 
     def adjust_pose(self, arm: str, delta_m: list[float], rotation_vector_rad: list[float]) -> YAMState:
@@ -611,7 +669,7 @@ class GraphAsPolicy(ProgramPacketBridge):
 
 
 def yam_tools(policy: GraphAsPolicy | None = None, *, overhead: bool, reference: bool,
-              task_setup: bool = False) -> ToolRegistry:
+              task_setup: bool = False, surface_setup: bool = False) -> ToolRegistry:
     """Register live implementations or schema-only descriptors for authoring."""
     tools = {
         "read_state": "Read fresh settled dual-arm YAM state in calibrated arm frames.",
@@ -619,7 +677,9 @@ def yam_tools(policy: GraphAsPolicy | None = None, *, overhead: bool, reference:
         "adjust_pose": "Adjust one YAM tool by at most 0.10 m and 0.5 rad.",
         "set_gripper": "Set one normalized YAM gripper fraction from 0 to 1.",
     }
-    if task_setup:
+    if surface_setup:
+        tools["read_surface_setup"] = "Read the operator-reviewed pickup and placement surface geometry."
+    elif task_setup:
         tools["read_task_setup"] = "Read the operator-reviewed pick-and-place geometry and tolerances."
     if overhead:
         tools["capture_overhead_rgbd"] = "Capture a fresh paired RGB-D frame after settled motion."
@@ -629,7 +689,10 @@ def yam_tools(policy: GraphAsPolicy | None = None, *, overhead: bool, reference:
             raise ValueError("Reference perception needs the calibrated overhead RGB-D camera")
         tools["locate_overhead_object"] = "Locate a named object as a 3D box in a selected YAM arm base."
         tools["verify_grasp"] = "Check that a detected object moved with the closing and lifting hand."
-        tools["verify_placement"] = "Check the released object's observed envelope against a reviewed box interior."
+        if surface_setup:
+            tools["verify_surface_placement"] = "Check the released object's observed footprint and height at the reviewed surface."
+        else:
+            tools["verify_placement"] = "Check the released object's observed envelope against a reviewed box interior."
 
     registry = ToolRegistry()
     for method, summary in tools.items():

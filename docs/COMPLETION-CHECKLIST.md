@@ -484,8 +484,9 @@ before any completion claim.
   On December 12, 2026, the researcher selected Gemini 3.1 Flash-Lite for
   graph generation, GaP's reference perception stack, and an agent-generated
   graph from reusable skills. The researcher selected the Robo-house YAM arms.
-  The proposed evaluation task is moving a block into a box. The station setup
-  and permitted motion scope still need to be checked for the physical run.
+  The initial candidate moves a block into a box. The researcher then selected
+  placing the green marker onto the keyboard for the first physical demo.
+  The station setup and permitted motion scope still need physical review.
 - Selected model configuration (roles, providers, exact model IDs/versions or
   checkpoint revisions, inference settings, editable configuration location and
   original-paper baseline versus replacement/comparison variants):
@@ -502,6 +503,8 @@ before any completion claim.
   The [generated block-and-box workflow](../workflows/robohouse-block-in-box/workflow.json)
   has passed the GaP loader and synthetic success and failure routes
   [with the selected Vertex author](CONTROL-PREFLIGHT.md#generated-robo-house-block-and-box-workflow).
+  The [marker-on-keyboard candidate](../workflows/robohouse-marker-on-keyboard/workflow.json)
+  adapts the generated sequence to a reviewed placement surface.
   The [public read-only release](CONTROL-PREFLIGHT.md#public-preview-of-the-generated-workflow)
   loads this exact artifact and reports that the reviewed setup is missing.
   Its reviewed setup binding is pending.

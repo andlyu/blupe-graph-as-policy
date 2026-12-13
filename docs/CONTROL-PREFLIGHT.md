@@ -965,12 +965,34 @@ five requests. Estimated cost was `$0.020` at the
 The physical scene, setup binding, production perception and normal UI run
 with live footage and replay remain pending.
 
-### Public preview of the generated workflow
+## Robo-house marker-on-keyboard workflow
+
+The researcher selected the green marker and keyboard for the first GaP
+demo. The [unbound marker workflow](../workflows/robohouse-marker-on-keyboard/workflow.json)
+adapts the Gemini-authored pick-and-place sequence above. It reads a reviewed
+placement surface, uses its center for release and withdrawal plans, and
+checks the released marker's footprint and observed height relative to that
+surface. The workflow records the original graph's SHA-256. The adaptation
+made no additional authoring model requests.
+
+The GaP loader validated the marker candidate SHA-256
+`fccd00b522756d7bb800561fb166c92e643ae9dd989868c04c4b01761510d`.
+The offline executor exercised successful placement, grasp rejection and
+surface placement rejection. Rejected grasps reached the failure exit before
+transfer. The real verifier rejected an overhang, a floating marker, a marker
+below the surface, and a marker still close to the hand. All 57 tests passed
+in 12.040 s. Fixture routes used synthetic inputs and no physical actuation.
+
+The public overhead view at 16:06 UTC showed the green marker and the
+keyboard. The selected-arm placement measurements, two survey points,
+scene binding and physical run remain pending.
+
+## Public preview of the generated workflow
 
 On December 13, 2026, the [public playground](https://graph-as-policy.54.209.185.15.sslip.io/)
 promoted [`abf250ab2e4a8515d11924ae0bdac7a83d772881`](https://github.com/andlyu/blupe-graph-as-policy/commit/abf250ab2e4a8515d11924ae0bdac7a83d772881)
-in read-only mode. The release gate verified the generated workflow SHA-256
-above. The playground's configuration points to that exact artifact. The
+in read-only mode. The release gate verified the generated block-in-box
+workflow SHA-256. The playground's configuration points to that exact artifact. The
 session reports that the workflow needs a reviewed setup for the robot arm,
 block and box.
 

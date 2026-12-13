@@ -33,7 +33,7 @@ def prepare_workflow(path: Path, registry: ToolRegistry, *, task_setup_sha256: s
                 continue
             if node.tool not in registry:
                 raise ValueError(f"{name}: tool {node.tool!r} is unavailable")
-            uses_task_setup |= node.tool == "yam.read_task_setup"
+            uses_task_setup |= node.tool in {"yam.read_task_setup", "yam.read_surface_setup"}
             inputs = registry.get(node.tool).schema.inputs
             missing = {key for key, field in inputs.items() if field.required} - node.inputs.keys()
             unknown = node.inputs.keys() - inputs.keys()

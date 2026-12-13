@@ -38,11 +38,11 @@ state before another step. Route failed checks to a failure end. Use fresh
 measured checks for any successful grasp and placement claims. If an actuator
 result is unknown, terminate. Do not add fallback actuator commands.
 
-For block pick-and-place, pass the pre-close and post-lift detection IDs to
+For pick-and-place, pass the pre-close and post-lift detection IDs to
 yam.verify_grasp. Enter transfer only on its verified route. After release and
 withdrawal, use a new detection and pass its ID with the verified post-lift ID
-to yam.verify_placement. Use the reviewed interior of the receiving box in
-the same arm base and the task's measured tolerances.
+to the placement verifier registered in the catalog. Use the reviewed target
+geometry in the same arm base and the task's measured tolerances.
 
 Tool nodes take an "inputs" object; subgraphs may also use noop exit markers.
 No scripts, routers, external bundles, streams, executable checkpoints or
@@ -85,6 +85,17 @@ in verify_placement. Pass needed values across subgraphs as typed outputs and
 inputs. Use tool output references for these measurements and tolerances.
 A successful workflow ends with verified placement at its last motion cursor.
 If the workflow moves again, it needs a new verified placement check after that motion.
+"""
+
+REVIEWED_SURFACE_SETUP = """Start by reading yam.read_surface_setup. Use its arm
+and object_name for all motion and detections. Plan approach, grasp and lift
+from the pre-close detected obb.center and the corresponding reviewed offsets.
+Use placement_surface.center for release and withdrawal plans, with the
+corresponding reviewed offsets and tool_orientation. Use the reviewed gripper
+fractions and grasp tolerances. Transfer only after yam.verify_grasp succeeds.
+After release and withdrawal, pass the verified grasp ID and fresh released
+detection ID to yam.verify_surface_placement. Its verified route is the only
+successful exit at the final motion cursor.
 """
 
 SUBGRAPH = """Implement the requested contract as a GaP v3 SubgraphDef JSON
@@ -135,7 +146,11 @@ def _contract(spec: dict) -> tuple[dict, dict, list, str]:
 async def compose(task: str, registry, complete, *, model: str, region: str,
                   max_subgraphs: int = MAX_SUBGRAPHS) -> dict:
     catalog = json.dumps(tool_catalog(registry), indent=2, allow_nan=False)
-    setup = REVIEWED_SETUP if "yam.read_task_setup" in registry else ""
+    setup = ""
+    if "yam.read_surface_setup" in registry:
+        setup = REVIEWED_SURFACE_SETUP
+    elif "yam.read_task_setup" in registry:
+        setup = REVIEWED_SETUP
     context = f"{CONTRACT}\n{setup}\nYAM tool catalog:\n{catalog}\n"
     topology = await _ask(complete, context + COORDINATOR, task)
     if not {"nodes", "edges", "subgraphs"}.issubset(topology):
@@ -256,13 +271,19 @@ def main():
         setup_choice.add_argument("--task-setup", type=Path, help="Operator-reviewed station measurements")
         setup_choice.add_argument("--unbound-task-setup", action="store_true",
                                   help="Use the reviewed setup schema without binding physical measurements")
+        setup_choice.add_argument("--unbound-surface-setup", action="store_true",
+                                  help="Use the placement-surface schema without binding physical measurements")
     args = parser.parse_args()
 
     try:
-        setup_sha256 = task_setup_snapshot(load_task_setup(args.task_setup))[1] if args.task_setup else None
-        if getattr(args, "unbound_task_setup", False):
+        setup = load_task_setup(args.task_setup) if args.task_setup else None
+        setup_sha256 = task_setup_snapshot(setup)[1] if setup is not None else None
+        unbound_surface = getattr(args, "unbound_surface_setup", False)
+        surface_setup = unbound_surface or (setup is not None and "placement_surface" in setup)
+        if getattr(args, "unbound_task_setup", False) or unbound_surface:
             setup_sha256 = UNBOUND_SETUP
-        registry = yam_tools(overhead=True, reference=True, task_setup=setup_sha256 is not None)
+        registry = yam_tools(overhead=True, reference=True, task_setup=setup_sha256 is not None,
+                             surface_setup=surface_setup)
         if args.action == "catalog":
             print(json.dumps(tool_catalog(registry), indent=2))
         elif args.action == "validate":
@@ -285,8 +306,9 @@ def main():
                 parser.error("Provide the reviewed task and station details in --task-file")
 
             if setup_sha256 == UNBOUND_SETUP:
+                setup_reader = "yam.read_surface_setup" if surface_setup else "yam.read_task_setup"
                 task += ("\nThe measured setup is intentionally absent during authoring. "
-                         "Every scene measurement will come from yam.read_task_setup at runtime.")
+                         f"Read reviewed scene measurements from {setup_reader} at runtime.")
             model_receipts = []
             if args.gcloud:
                 authorization = partial(bearer_headers, google_cli_token())

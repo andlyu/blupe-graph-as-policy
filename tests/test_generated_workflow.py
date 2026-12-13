@@ -13,6 +13,7 @@ from blupe_gap.task_setup import task_setup_snapshot
 from blupe_gap.workflow import execute_workflow, prepare_workflow
 
 CANDIDATE = Path(__file__).resolve().parents[1] / "workflows/robohouse-block-in-box/workflow.json"
+MARKER_CANDIDATE = CANDIDATE.parent.parent / "robohouse-marker-on-keyboard/workflow.json"
 CENTER = {"x": .35, "y": -.03, "z": .21}
 BOX_CENTER = {"x": .34, "y": .06, "z": .20}
 TIP = {"w": 1., "x": 0., "y": 0., "z": 0.}
@@ -25,6 +26,14 @@ SETUP = {
     "box_interior": {"center": BOX_CENTER, "extent": {"x":.04,"y":.03,"z":.025},"orientation":TIP},
     "minimum_margin_m": .003, "minimum_open_fraction": .80, "minimum_placement_hand_distance_m": .02,
 }
+MARKER_SETUP = {
+    **{key: value for key, value in SETUP.items() if key != "box_interior"},
+    "object_name": "fixture green marker",
+    "placement_surface": {
+        "center": BOX_CENTER, "half_extents_m": [.08, .04], "orientation": TIP,
+        "contact_tolerance_m": .005,
+    },
+}
 PHASES = {
     tuple(SETUP["approach_offset_m"]): "approach",
     tuple(SETUP["grasp_offset_m"]): "grasp",
@@ -34,9 +43,10 @@ PHASES = {
 }
 
 
-def check(bound, digest, rejected_by):
+def check(bound, digest, rejected_by, *, marker=False):
+    task_setup = MARKER_SETUP if marker else SETUP
     tools = ToolRegistry()
-    definitions = yam_tools(overhead=True, reference=True, task_setup=True)
+    definitions = yam_tools(overhead=True, reference=True, task_setup=True, surface_setup=marker)
     events = []
     adjustment_count = {phase: 0 for phase in PHASES.values()}
     active_phase = None
@@ -45,7 +55,7 @@ def check(bound, digest, rejected_by):
 
     def setup():
         events.append("setup")
-        return SETUP
+        return task_setup
 
     def capture():
         nonlocal current_capture
@@ -55,7 +65,7 @@ def check(bound, digest, rejected_by):
         return {"frame_id": current_capture}
 
     def locate(frame_id, arm, object_name):
-        assert (frame_id, arm, object_name) == (current_capture, SETUP["arm"], SETUP["object_name"])
+        assert (frame_id, arm, object_name) == (current_capture, task_setup["arm"], task_setup["object_name"])
         events.append("locate")
         return {"detection_id": frame_id, "arm": arm, "obb": {"center": CENTER}}
 
@@ -98,11 +108,20 @@ def check(bound, digest, rejected_by):
         events.append("verify_placement")
         return {"route": "not_verified" if rejected_by == "placement" else "verified"}
 
+    def verify_surface_placement(grasp_detection_id, released_detection_id):
+        assert grasp_detection_id == captures[-2] and released_detection_id == captures[-1]
+        events.append("verify_placement")
+        return {"route": "not_verified" if rejected_by == "placement" else "verified"}
+
     implementations = {
-        "read_task_setup": setup, "capture_overhead_rgbd": capture, "locate_overhead_object": locate,
+        "capture_overhead_rgbd": capture, "locate_overhead_object": locate,
         "plan_pose_step": plan, "adjust_pose": adjust, "set_gripper": gripper,
-        "verify_grasp": verify_grasp, "verify_placement": verify_placement,
+        "verify_grasp": verify_grasp,
     }
+    if marker:
+        implementations.update(read_surface_setup=setup, verify_surface_placement=verify_surface_placement)
+    else:
+        implementations.update(read_task_setup=setup, verify_placement=verify_placement)
 
     class FixtureClient:
         bundle_name = "local-fixture"
@@ -133,7 +152,7 @@ def check(bound, digest, rejected_by):
         raise RuntimeError(f"Unexpected {rejected_by or 'success'} route: {events}")
 
 
-class GeneratedBlockInBoxTest(unittest.TestCase):
+class GeneratedWorkflowTest(unittest.TestCase):
     def test_candidate_requires_setup_and_checks_grasp_and_placement(self):
         definitions = yam_tools(overhead=True, reference=True, task_setup=True)
         _, digest = task_setup_snapshot(SETUP)
@@ -145,3 +164,15 @@ class GeneratedBlockInBoxTest(unittest.TestCase):
             for scenario in (None, "grasp", "placement"):
                 with self.subTest(case=scenario or "success"):
                     check(bound, digest, scenario)
+
+    def test_marker_candidate_runs_and_stops_on_failed_checks(self):
+        definitions = yam_tools(overhead=True, reference=True, surface_setup=True)
+        _, digest = task_setup_snapshot(MARKER_SETUP)
+        with self.assertRaisesRegex(ValueError, "needs the reviewed task setup"):
+            prepare_workflow(MARKER_CANDIDATE, definitions, task_setup_sha256=digest)
+        with TemporaryDirectory() as root:
+            bound = Path(root) / "workflow.json"
+            bind_candidate(MARKER_CANDIDATE, bound, definitions, task_setup_sha256=digest)
+            for scenario in (None, "grasp", "placement"):
+                with self.subTest(case=scenario or "success"):
+                    check(bound, digest, scenario, marker=True)

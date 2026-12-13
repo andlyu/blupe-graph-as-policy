@@ -32,7 +32,7 @@ from remote_yam.providers import PolicyComplete
 from blupe_gap.author import (
     MODEL, REGION, UNBOUND_SETUP, bind_candidate, main as author_main, tool_catalog, write_candidate,
 )
-from blupe_gap.policy import GraphAsPolicy, yam_tools
+from blupe_gap.policy import GraphAsPolicy, ObjectObservation, yam_tools
 from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
 from blupe_gap.task_setup import task_setup_snapshot
 from blupe_gap.transport import GaPSessionAPI
@@ -989,6 +989,44 @@ class ControlContract(unittest.TestCase):
                     self.assertEqual(placed["verified"], case in ("success", "motion after placement"))
                     if case in ("outside interior", "false success"):
                         self.assertLess(placed["interior_margin_m"], 0)
+
+    def test_marker_surface_evidence_requires_supported_placement_and_clear_hand(self):
+        station = "robot-ba8413962083809c"
+        calibration_id = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_text())["calibration_id"]
+        setup = reviewed_setup(station, calibration_id, arm="left")
+        setup.pop("box_interior")
+        rotation = {"w": 1., "x": 0., "y": 0., "z": 0.}
+        setup.update(object_name="fixture green marker", placement_surface={
+            "center": {"x": .35, "y": .20, "z": .15}, "half_extents_m": [.08, .04],
+            "orientation": rotation, "contact_tolerance_m": .004,
+        })
+        policy = self.policy(station, workflow({"read": tool("read_surface_setup")}), task_setup=setup)
+
+        def detect(frame, cursor, center, fraction, hand):
+            obb = {"center": dict(zip("xyz", center, strict=True)),
+                   "extent": {"x": .035, "y": .007, "z": .007}, "orientation": rotation}
+            return ObjectObservation("left", setup["object_name"], frame, cursor, float(cursor), obb, {
+                "position_m": hand, "rotation_matrix": np.eye(3).tolist(), "gripper": fraction,
+            })
+
+        policy._located["grasp"] = detect("frame1", 1, [.28, .18, .21], .3, [.28, .18, .22])
+        policy._verified_grasps["left"] = "grasp"
+        policy._overhead_frame = ("frame2", None)
+        cases = {
+            "supported": ([.35, .20, .157], [.35, .20, .25], 1., True),
+            "floating": ([.35, .20, .183], [.35, .20, .25], 1., False),
+            "below surface": ([.35, .20, .140], [.35, .20, .25], 1., False),
+            "overhanging": ([.41, .20, .157], [.35, .20, .25], 1., False),
+            "still held nearby": ([.35, .20, .157], [.35, .20, .16], 1., False),
+        }
+        with patch.object(policy, "_require_stationary", return_value={"step_id": 2}):
+            for case, (center, hand, fraction, expected) in cases.items():
+                with self.subTest(case=case):
+                    policy._located["released"] = detect("frame2", 2, center, fraction, hand)
+                    result = policy.verify_surface_placement("grasp", "released")
+                    self.assertEqual(result["verified"], expected)
+                    self.assertEqual(policy._placement_verified_step, 2 if expected else None)
+        self.assertEqual(self.sent, [])
 
     def test_reviewed_setup_rejects_motion_on_the_other_arm(self):
         station = "yam-1"
