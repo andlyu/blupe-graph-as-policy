@@ -1,0 +1,19 @@
+diff --git a/codex-runner/src/remote_yam/session.py b/codex-runner/src/remote_yam/session.py
+--- a/codex-runner/src/remote_yam/session.py
++++ b/codex-runner/src/remote_yam/session.py
+@@ -119,6 +119,7 @@ class HttpSessionAPI:
+     # The deployed v1 API supports individual actions, not /trajectories.
+     # Never discover write capabilities by attempting physical dispatch.
+     supports_trajectories = False
++    retry_actuator_submissions = True
+ 
+     def __init__(
+         self,
+@@ -322,6 +323,7 @@ class HttpSessionAPI:
+         # Session creation has no idempotency key: an ambiguous reply must not
+         # create a second queue entry. Reuse the exact body/ID on every retry.
+         safe_retry = method == "GET" or (
++            self.retry_actuator_submissions and
+             method == "POST" and payload is not None and (
+                 (path.endswith("/trajectories") and bool(payload.get("trajectory_id")))
+                 or (path.endswith("/actions") and bool(payload.get("idempotency_key")))

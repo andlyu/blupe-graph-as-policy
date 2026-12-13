@@ -1,0 +1,19 @@
+name: Offline command contract
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  control-contract:
+    runs-on: ubuntu-latest
+    env:
+      MUJOCO_GL: disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: bash tools/dependencies.sh
+      - run: python -m pip install -r requirements-runtime.txt
+      - run: bash tools/run.sh -m unittest discover -s tests -v

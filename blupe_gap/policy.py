@@ -1,0 +1,237 @@
+"""Bridge upstream GaP tools to one already-admitted BluPe runner lease."""
+
+from copy import deepcopy
+import hashlib
+from pathlib import Path
+from queue import Empty
+from threading import Event, Thread
+from typing import TypedDict
+from uuid import uuid4
+
+from gap_core.tools import ToolRegistry
+from remote_yam.controller_workspace import workspace_for_robot
+from remote_yam.mujoco_ik import ROBOT_SHA256
+from remote_yam.program_packet_bridge import ProgramPacketBridge
+from remote_yam.providers import PolicyComplete
+from remote_yam.roboharness_control import InputRejected, RoboHarnessControl
+
+from . import APPROACH, PROVIDER
+from .workflow import execute_workflow, prepare_workflow
+
+
+class Pose(TypedDict):
+    position_m: list[float]
+    rotation_matrix: list[list[float]]
+    gripper: float
+
+
+class YAMState(TypedDict):
+    left: Pose
+    right: Pose
+    step_id: int
+
+
+def station_control(robot_id: str, report: dict, expected_calibration_id: str):
+    profile = workspace_for_robot(robot_id)
+    if profile is None:
+        raise ValueError("Choose a registered six-joint YAM station")
+    profile.validate_report(report)
+    if not expected_calibration_id or report.get("calibration_id") != expected_calibration_id:
+        raise ValueError("The station calibration ID differs from the installed configuration")
+    if (report.get("measurement_scope") == "camera_optical_only"
+            or report.get("quality", {}).get("failures")):
+        raise ValueError("Station calibration is unavailable for physical control")
+    native = report.get("native_joint_calibration")
+    corrected = report.get("model_joint_calibration")
+    if profile.joint_offsets_rad is None:
+        if (corrected is not None or not native
+                or native.get("additional_offsets_rad") != {"left": [0] * 6, "right": [0] * 6}
+                or report.get("kinematics", {}).get("robot_model_sha256") != ROBOT_SHA256
+                or report.get("base_geometry", {}).get("spacing_m") != .50):
+            raise ValueError("Expected the native calibrated YAM encoder convention")
+    elif not corrected or report.get("base_geometry", {}).get("spacing_m") != profile.guard_base_spacing_m:
+        raise ValueError("Expected the registered corrected YAM encoder convention")
+    return RoboHarnessControl(robot_id, joint_offsets_rad=profile.joint_offsets_rad)
+
+
+class GraphAsPolicy(ProgramPacketBridge):
+    provider_name = PROVIDER
+    model = APPROACH
+    supports_runtime_steering = False
+    supports_workspace_replanning = False
+    trajectory_cadence_hz = 10
+
+    def __init__(self, *, workflow_path: Path, recording_root: Path,
+                 robot_id: str, calibration_report: dict, calibration_id: str,
+                 underlying_models: dict | None = None):
+        self._init_packet_bridge()
+        self._stop = Event()
+        self._finished = Event()
+        self._worker_error = None
+        self._identity = None
+        self._observation = None
+        self._stage = "waiting_for_home"
+        self._control = station_control(robot_id, calibration_report, calibration_id)
+        self._calibration_id = calibration_id
+        self._underlying_models = deepcopy(underlying_models or {})
+        self.runner_name = None
+        self.execution_mode = None
+        self.cancelled = lambda: False
+        self.refresh_observation = None
+        self.interaction_sink = None
+        self._recordings = Path(recording_root) / f"gap-{uuid4().hex}"
+        self.registry = ToolRegistry()
+        for fn, summary in (
+            (self.read_state, "Read fresh settled dual-arm YAM state in calibrated arm frames."),
+            (self.adjust_pose, "Adjust one YAM tool by at most 0.10 m and 0.5 rad."),
+            (self.set_gripper, "Set one normalized YAM gripper fraction from 0 to 1."),
+        ):
+            self.registry.register_callable(f"yam.{fn.__name__}", fn, summary=summary)
+        if workflow_path.name != "workflow.json":
+            raise ValueError("A GaP artifact must be named workflow.json")
+        artifact = workflow_path.read_bytes()
+        snapshot = self._recordings / "input" / "workflow.json"
+        snapshot.parent.mkdir(parents=True, mode=0o700)
+        snapshot.write_bytes(artifact)
+        self._workflow = prepare_workflow(snapshot, self.registry)
+        self._workflow_sha256 = hashlib.sha256(artifact).hexdigest()
+
+    def _report(self, stage, message, **details):
+        self._stage = stage
+        if self.interaction_sink is not None:
+            self.interaction_sink("gap_progress", message, stage=stage, **details)
+
+    def public_config(self):
+        return {
+            "provider": self.provider_name,
+            "model": self.model,
+            "display_name": self.model,
+            "recording_path": str(self._recordings),
+            "execution": "physical",
+            "calibration_id": self._calibration_id,
+            "workflow_sha256": self._workflow_sha256,
+            "underlying_models": deepcopy(self._underlying_models),
+            "runner_name": self.runner_name,
+            "execution_mode": self.execution_mode,
+            "graph_stage": self._stage,
+        }
+
+    def _check_cancelled(self):
+        super()._check_cancelled()
+        if self._stop.is_set():
+            raise RuntimeError("Graph-as-Policy stopped")
+
+    def request_stop(self):
+        self._stop.set()
+
+    close_transport = request_stop
+
+    @staticmethod
+    def _lease(observation):
+        return observation.get("episode_id"), observation.get("lease_id")
+
+    def _fresh_state(self):
+        self._check_cancelled()
+        if self._observation is None:
+            raise RuntimeError("Wait for admitted, settled YAM feedback")
+        fresh = self.refresh_observation() if self.refresh_observation else self._observation
+        if self._lease(fresh) != self._identity or fresh.get("step_id") != self._observation["step_id"]:
+            raise RuntimeError("YAM feedback changed lease or command cursor")
+        self._control.observe(fresh)
+        self._observation = deepcopy(fresh)
+        return self._observation
+
+    def _state(self, observation):
+        return {**self._control.pose_summary(observation), "step_id": observation["step_id"]}
+
+    def read_state(self) -> YAMState:
+        return self._state(self._fresh_state())
+
+    def adjust_pose(self, arm: str, delta_m: list[float], rotation_vector_rad: list[float]) -> YAMState:
+        return self._send({
+            "kind": "adjust_pose", "arm": arm, "delta_m": delta_m,
+            "rotation_vector_rad": rotation_vector_rad,
+        })
+
+    def set_gripper(self, arm: str, fraction: float) -> YAMState:
+        return self._send({"kind": "gripper", "arm": arm, "value": fraction})
+
+    def _send(self, command):
+        try:
+            observation = self._fresh_state()
+            packet = self._control.build(command, observation, observation["step_id"])
+        except InputRejected as exc:
+            self._report("local_validation", str(exc), dispatched=False)
+            raise
+        self._report("waiting_for_motion", "Packet validated. Waiting for measured motion completion.")
+        measured = self._execute(packet)
+        self._observation = measured
+        self._report("executing_workflow", "Motion completed with matched, settled feedback.")
+        return self._state(measured)
+
+    def _run_graph(self):
+        try:
+            self._report("executing_workflow", "Starting the validated Graph-as-Policy workflow.",
+                         workflow_sha256=self._workflow_sha256)
+            execute_workflow(self._workflow, self.registry, self._recordings / "gap-trace")
+            self._check_cancelled()
+            self._report("graph_complete", "Graph execution reached its success node.")
+        except Exception as exc:
+            self._worker_error = exc
+            if not self._stop.is_set() and not self.cancelled():
+                self._report("graph_failed", str(exc))
+        finally:
+            self._finished.set()
+
+    def build_trajectory(self, prompt, observation, first_step_id):
+        self._check_cancelled()
+        identity = self._lease(observation)
+        if (not all(isinstance(value, str) and value for value in identity)
+                or type(first_step_id) is not int or observation.get("step_id") != first_step_id
+                or self._pending is not None):
+            raise RuntimeError("Expected settled feedback for the current lease and cursor")
+        if self._identity is None:
+            if first_step_id != 0:
+                raise RuntimeError("Graph-as-Policy requires confirmed startup Home")
+            self._control.observe(observation)
+            self._identity = identity
+            self._observation = deepcopy(observation)
+            self._thread = Thread(target=self._run_graph, name="graph-as-policy", daemon=True)
+            self._thread.start()
+        else:
+            if (identity != self._identity or self._completed is None
+                    or self._completed["step_id"] != first_step_id):
+                raise RuntimeError("Wait for correlated, measured completion of the previous packet")
+            self._control.observe(observation)
+            self._completed = None
+            self._replies.put_nowait(deepcopy(observation))
+
+        while True:
+            self._check_cancelled()
+            try:
+                points = self._packets.get(timeout=.05)
+            except Empty:
+                if not self._finished.is_set():
+                    continue
+                if self._worker_error is not None:
+                    raise self._worker_error
+                raise PolicyComplete("Graph-as-Policy workflow finished") from None
+            self._check_cancelled()
+            if not points or points[0]["step_id"] != first_step_id:
+                raise RuntimeError("Packet does not match the current YAM command cursor")
+            self._pending = {"waypoint_count": len(points), "last_step_id": points[-1]["step_id"]}
+            return points
+
+    def trajectory_completed(self, observation, waypoint_count):
+        self._check_cancelled()
+        if self._pending is None or self._pending["waypoint_count"] != waypoint_count:
+            raise RuntimeError("Measured completion has no matching Graph-as-Policy packet")
+        self._control.confirm_completed_trajectory(
+            observation, first_step_id=self._pending["last_step_id"] + 1 - waypoint_count,
+            waypoint_count=waypoint_count,
+        )
+        super().trajectory_completed(observation, waypoint_count)
+
+    def trajectory_failed(self, code, message, *_args, **_kwargs):
+        self._failure = f"YAM trajectory failed ({code}): {message}"
+        raise RuntimeError(self._failure)

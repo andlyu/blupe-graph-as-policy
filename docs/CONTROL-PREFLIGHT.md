@@ -1,0 +1,41 @@
+# Offline command-contract preflight
+
+On December 12, 2026, `bash tools/run.sh -m unittest discover -s tests -v`
+passed nine tests in the standalone checkout. The test process took 6.300 s
+and the full command took 6.94 s. The local run used the existing BluPe Python
+3.14 environment with NumPy 2.5.2, SciPy 1.18.1 and MuJoCo 3.12.0. The GitHub
+workflow installs the declared Python 3.12 dependencies and runs the same
+suite. Keep the deployment gate open until its required check has passed on
+the deployed revision.
+
+The preflight used GaP `e572392cce48475d1ca4ba0f564d306e437a69cc` and BluPe
+`5d8e056c47ea837a78dd8b9f6e05f08847b48e18`. The BluPe source export includes
+the checked-in actuator retry opt-out. Packet generation uses
+`RoboHarnessControl`. Canonical validation uses `_trajectory_waypoints`,
+and serialization uses `HttpSessionAPI.submit_trajectory`. Transport is an
+in-process wire spy for `offline.invalid`.
+
+| Coverage | Evidence |
+| --- | --- |
+| Engine and workflow format | Real GaP loader, validator, executor and trace. Tested read-only workflow with a subgraph, output reference and conditional exit. |
+| Gripper, each arm in both fixtures | Fractional measured starts, exact 0 and 1, partial and immediately interior values, first through final waypoints, untouched joints and gripper. |
+| Relative Cartesian, each arm in both fixtures | Calibrated arm-base frames, ±0.10 m and ±0.5 rad, normal and immediately interior inputs, measured FK endpoint, contiguous degree-valued packets, pacing, untouched arm and grippers. |
+| Local rejection | Just-outside ranges, malformed/nonfinite values, wrong arm, missing inputs, disallowed tools and untrusted scripts. Invalid command cases report local rejection with zero actuator submissions. |
+| Readiness and control | Fresh settled measured initial Home, registered station and calibration, episode/lease/cursor match, correlated completion, Stop and gateway settle-timeout latch. |
+| Ambiguous transport writes | Real runner controller dispatch and HTTP serializer issue one POST for each synthetic timeout and unreadable receipt. No graph continuation follows a latched trajectory failure. |
+
+An initial run exposed two integration setup mismatches. Git skipped the retry
+patch while inside the parent repository; the timeout fixture counted two HTTP
+attempts. Export now uses `patch` on the pinned source and the adapter checks
+for the switch before importing. The same timeout request now yields one
+attempt. The baseline BluPe retry behavior remains its default elsewhere.
+
+The historical Robo-house camera fixture also disagreed with the pinned
+controller's encoder calibration ID and right-arm offsets. The suite now
+exercises positive Robo-house cases with synthetic data bound to the matching
+profile and continues to reject the unmodified historical report. The live
+Robo-house calibration and gateway configuration still require verification.
+
+This run used synthetic feedback and transport. It made zero robot or model
+connections, joined zero queues, submitted zero physical motion requests and
+did no camera capture. Physical task and simulation verification are pending.
