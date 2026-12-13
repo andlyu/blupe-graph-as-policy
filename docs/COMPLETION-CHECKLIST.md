@@ -535,7 +535,7 @@ before any completion claim.
   actual packet generator/serializer/validator revisions, required CI/preflight
   command/result and endpoint/interior/invalid-input/zero-dispatch coverage):
   See the [offline control coverage](CONTROL-PREFLIGHT.md) and the
-  [passing current production-host preflight](CONTROL-PREFLIGHT.md#current-read-only-release).
+  [production-host preflight](CONTROL-PREFLIGHT.md#public-release-with-private-worker-and-calibration-support).
   The [pose planning fixture](CONTROL-PREFLIGHT.md#pose-planning-from-calibrated-targets)
   links a calibrated target to a bounded native packet through real GaP nodes.
   The [Robo-house gateway preflight](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
@@ -590,8 +590,9 @@ before any completion claim.
   [Public Robo-house playground, read-only](https://graph-as-policy.54.209.185.15.sslip.io/).
 - Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
-  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#current-read-only-release)
-  verified the promoted read-only revision, disabled Run and advancing live
+  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#public-release-with-private-worker-and-calibration-support)
+  verifies the promoted read-only revision. The [earlier camera check](CONTROL-PREFLIGHT.md#current-read-only-release)
+  verified disabled Run and advancing live
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).

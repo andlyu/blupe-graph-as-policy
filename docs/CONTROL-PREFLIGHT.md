@@ -838,3 +838,28 @@ files and pilot SSH identity were removed. RunPod confirmed the A40's
 termination at 13:28:41 UTC. At the quoted `$0.59/hour`, the allocation
 from about 13:15:57 to 13:28:41 UTC cost about `$0.13` in estimated
 compute. The provider billing record was pending at teardown.
+
+## Public release with private-worker and calibration support
+
+On December 13, 2026, the public
+[Graph-as-Policy playground](https://graph-as-policy.54.209.185.15.sslip.io/)
+began serving
+[`cad02ab056cda10a25c612da617ba599b6ef756b`](https://github.com/andlyu/blupe-graph-as-policy/commit/cad02ab056cda10a25c612da617ba599b6ef756b).
+The operator configuration, replay storage and loopback port carry forward
+on the existing read-only service. The new release includes the private
+reference-worker connection, checkpoint verification and the read-only
+calibration comparison at the grasp and placement positions.
+
+The exact deployment host reused the verified GaP, BluPe and Open Robot
+Skills exports and matching Python runtime. It passed all 49 tests in
+34.796 s inside a transient network-isolated service capped at 600 MiB.
+The service ran 37.963 s. Its log SHA-256 was
+`dd0aa65096f287adaa6d164fd932166641fc89ef03b6d914f88566270113fce7`.
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49115548420)
+also passed on the deployed revision.
+
+After promotion, the host reported the new release directory and an active
+GaP service. The public HTTPS homepage, playground script and anonymous
+session each returned HTTP 200. The session reported `read_only: true`,
+identified Graph-as-Policy and showed the Robo-house block-in-box task.
+Physical task acceptance, motion timing and replay remain pending.
