@@ -143,6 +143,16 @@ The command took 1.46 s with zero actuator calls. Current live guard binding,
 collision geometry, camera accuracy and physical station readiness still
 need separate evidence.
 
+At 14:20:43 UTC on December 13, the Robo-house operator's `/api/status`
+returned HTTP 200 with mode `DISABLED`, `homed: false`, `settled: false`
+and `safety.contact_count: 0`. Its `/api/capabilities` returned HTTP 404.
+The public Session API observation returned HTTP 200, `queue_ready: true`
+and `hardware_not_initialized` in the same window. The status responses
+establish idle readiness for queue admission. They expose no active guard or
+safety configuration fingerprint. The earlier actuator-disabled fixture
+establishes rejection behavior in the installed source. The active runtime
+binding remains unverified. The three GETs requested no images or motion.
+
 ### Robo-house scene survey inputs
 
 On December 13, 2026, the public calibration and observation routes and
