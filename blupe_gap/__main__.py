@@ -41,7 +41,10 @@ def main():
     parser.add_argument("--port", type=int, default=8080, help="Loopback port for the HTTPS reverse proxy")
     parser.add_argument("--read-only", action="store_true", help="Serve the playground without admitting robot runs")
     parser.add_argument("--reference-skills", type=Path, help="Pinned Open Robot Skills checkout with installed reference tool bundles")
+    parser.add_argument("--reference-worker", help="OpenSSH host alias for private GPU perception")
     args = parser.parse_args()
+    if args.reference_worker and not args.reference_skills:
+        parser.error("--reference-worker requires --reference-skills")
     with ExitStack() as resources:
         try:
             config = read_config(args.config)
@@ -50,7 +53,8 @@ def main():
                 if not app.replays.ready():
                     parser.error("Physical runs require FFmpeg for replay recording. Install FFmpeg or use --read-only.")
                 if args.reference_skills:
-                    perception = resources.enter_context(open_reference_perception(args.reference_skills))
+                    perception = resources.enter_context(open_reference_perception(
+                        args.reference_skills, worker_host=args.reference_worker))
                     timings = perception.warm_image_tools()
                     print("Reference image workers ready: " + json.dumps(timings), file=sys.stderr, flush=True)
                     app.underlying_models["verified_checkpoint_revisions"] = checkpoint_revisions()

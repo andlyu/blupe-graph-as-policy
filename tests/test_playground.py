@@ -3,6 +3,7 @@
 from contextlib import contextmanager, redirect_stderr
 import hashlib
 import io
+from itertools import product
 import json
 from pathlib import Path
 import shutil
@@ -295,10 +296,11 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
     def test_reference_image_workers_finish_before_admission_or_are_closed_on_failure(self):
         skills = SkillsRegistry()
         skills.discover(REFERENCE_SKILLS / "skills", only=["perceiving-objects"])
-        args = ["blupe_gap", "--config", str(self.config_path),
-                "--reference-skills", str(REFERENCE_SKILLS)]
-        for fail in (False, True):
-            with self.subTest(fail=fail):
+        base_args = ["blupe_gap", "--config", str(self.config_path),
+                     "--reference-skills", str(REFERENCE_SKILLS)]
+        for host, fail in product((None, "fixture-worker"), (False, True)):
+            args = [*base_args, "--reference-worker", host] if host else base_args
+            with self.subTest(worker_host=host, fail=fail):
                 events = []
                 errors = io.StringIO()
 
@@ -325,7 +327,8 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
                 perception = ReferencePerception(skills, tools)
 
                 @contextmanager
-                def workers(_checkout):
+                def workers(_checkout, *, worker_host):
+                    self.assertEqual(worker_host, host)
                     try:
                         yield perception
                     finally:

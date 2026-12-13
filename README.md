@@ -130,6 +130,36 @@ Vertex credentials for the vision tool.
 
 At command-enabled startup, the launcher passes a generated image to Grounding DINO and both SAM3 image paths and logs their durations before opening its HTTP listener. A failed worker keeps that launch from admitting runs. This startup check uses no camera or Vertex request. Verify deployment credentials for the separately hosted VLM before a physical run. The model processes use the upstream serving protocol and receive no robot session or actuator interface.
 
+### Use a private GPU host
+
+Add `--reference-worker gpu-perception` when the playground and GPU run on
+separate machines. Prepare the pinned skills and checkpoint cache on the GPU
+host as above. On the playground host, keep the pinned Open Robot Skills
+checkout and install only its VLM bundle from the locked environment.
+
+```sh
+uv sync --locked --python 3.11 --project /path/to/open-robot-skills/tools/vlm
+bash tools/serve.sh --config /path/to/operator-config.json \
+  --reference-skills /path/to/open-robot-skills --reference-worker gpu-perception
+```
+
+Set up an OpenSSH host alias named `gpu-perception` for the playground's service
+account. Pin the GPU host key in that account's known-hosts file and use a
+dedicated identity key. On the GPU host, add the corresponding public key to
+the dedicated worker account's `authorized_keys` with a forced command. Replace
+the paths and key below with the worker's values.
+
+```text
+restrict,command="/bin/bash /srv/blupe-gap/tools/reference-ssh-worker.sh /srv/reference/open-robot-skills /srv/reference/cache" ssh-ed25519 PUBLIC_KEY
+```
+
+The playground verifies the worker's source and checkpoint revisions before
+opening its HTTP listener. The worker accepts only the readiness check and
+the three pinned perception bundles. It receives image and geometry inputs
+through SSH and GaP's stdio RPC. Vertex requests originate from the playground
+host with its existing credentials. The playground continues handling queue
+admission, runner identity, motion, and replay through BluPe.
+
 The reference tool uses the upstream `perceiving-objects` recipe with a single rectified overhead frame. It uses factory-aligned pinhole intrinsics and the calibrated camera-to-arm-base transform. For this shared runner it disables the upstream disk cache and process-wide static-container anchor so observations stay scoped to the current run. The operator-supplied graph can call the named tool through GaP's ordinary typed tool nodes.
 
 | Configuration field | Value |

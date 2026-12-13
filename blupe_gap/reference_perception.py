@@ -1,9 +1,8 @@
 """Use GaP's pinned reference perception skill on a calibrated BluPe frame."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path
-import subprocess
 from time import monotonic
 
 import numpy as np
@@ -17,9 +16,9 @@ from remote_yam.camera_calibration import rigid
 
 from . import REFERENCE_VISION_MODEL
 from .reference_weights import worker_environment
+from .reference_worker import SKILLS_REVISION, open_remote_reference_tools, require_git_revision
 
 
-SKILLS_REVISION = "752dfbd96968d4d08379f8111765efbf6457800b"
 PERCEPTION_BUNDLES = ("grounding-dino", "vlm", "sam3", "geometry")
 
 
@@ -110,39 +109,36 @@ class ReferencePerception:
 
 
 @contextmanager
-def open_reference_perception(checkout: Path):
-    def git(*args):
-        try:
-            return subprocess.check_output(["git", "-C", str(checkout), *args],
-                                           text=True, stderr=subprocess.PIPE).strip()
-        except subprocess.CalledProcessError as exc:
-            raise ValueError("Reference perception needs a readable Open Robot Skills Git checkout") from exc
-
-    if git("rev-parse", "HEAD") != SKILLS_REVISION or git("status", "--porcelain", "--untracked-files=no"):
-        raise ValueError(f"Reference perception needs the unmodified Open Robot Skills revision {SKILLS_REVISION}")
+def open_reference_perception(checkout: Path, *, worker_host: str | None = None):
+    require_git_revision(checkout, SKILLS_REVISION)
     if (os.environ.get("GAP_VLM_PROVIDER") != "vertex"
             or os.environ.get("GAP_VLM_MODEL") != REFERENCE_VISION_MODEL
             or not (os.environ.get("GAP_VLM_PROJECT_ID") or os.environ.get("GOOGLE_CLOUD_PROJECT"))):
         raise ValueError(f"Configure Vertex AI and {REFERENCE_VISION_MODEL} for the reference vision tool")
 
-    cache = os.environ.get("BLUPE_GAP_REFERENCE_CACHE")
-    if not cache:
-        raise ValueError("Set BLUPE_GAP_REFERENCE_CACHE to the dedicated checkpoint cache")
-    image_env = worker_environment(Path(cache))
-
+    local_bundles = ("vlm",) if worker_host is not None else PERCEPTION_BUNDLES
     skills = SkillsRegistry()
     skills.discover(checkout / "skills", only=["perceiving-objects"])
-    skills.discover(checkout / "tools", kind="tool", only=list(PERCEPTION_BUNDLES))
-    for name in PERCEPTION_BUNDLES:
+    skills.discover(checkout / "tools", kind="tool", only=list(local_bundles))
+    for name in local_bundles:
         serving = skills.get(name).meta.serving
         serving.env.update(UV_LOCKED="1", UV_OFFLINE="1", UV_PROJECT_ENVIRONMENT=".venv")
-        if name in ("grounding-dino", "sam3"):
-            serving.env.update(image_env)
+    if worker_host is None:
+        cache = os.environ.get("BLUPE_GAP_REFERENCE_CACHE")
+        if not cache:
+            raise ValueError("Set BLUPE_GAP_REFERENCE_CACHE to the dedicated checkpoint cache")
+        image_env = worker_environment(Path(cache))
+        for name in ("grounding-dino", "sam3"):
+            skills.get(name).meta.serving.env.update(image_env)
+
     tools = ToolRegistry()
     perception = ReferencePerception(skills, tools)
     manager = ToolBundleManager(skills, tools)
-    try:
-        manager.boot_all(PERCEPTION_BUNDLES)
+    with ExitStack() as resources:
+        resources.callback(manager.shutdown_all)
+        manager.boot_all(local_bundles)
+        if worker_host is not None:
+            resources.enter_context(open_remote_reference_tools(worker_host, checkout, tools))
         required = {"grounding-dino.detect", "vlm.query", "vlm.query_yes_no",
                     "sam3.segment_box", "sam3.segment_text", "geometry.mask_to_world_points",
                     "geometry.filter_and_compute_obb"}
@@ -150,5 +146,3 @@ def open_reference_perception(checkout: Path):
         if missing:
             raise ReferencePerceptionUnavailable("Reference tool catalog is missing " + ", ".join(missing))
         yield perception
-    finally:
-        manager.shutdown_all()

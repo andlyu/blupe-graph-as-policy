@@ -772,3 +772,22 @@ the overhead transforms provisional and records a 17.13 mm / 1.65 degree
 disagreement between the independent fit inputs. That number measures
 agreement between fits. An independent check near the intended grasp and
 placement is still needed to establish accuracy for this task.
+
+## Private perception worker connection
+
+The playground can connect to an operator-configured OpenSSH host for the
+pinned DINO, SAM3 and geometry bundles. Its startup checks the worker's
+source, locked environments, model weights and tool catalogs before warming
+the image workers. Vertex authentication and BluPe session handling stay on
+the playground side. See [private GPU host setup](../README.md#use-a-private-gpu-host).
+
+The 47-test offline release suite passed in 10.981 s (11.47 s command
+runtime). It covers actual pinned GaP RPC message serialization through
+fixture processes, rejection of a mismatched worker revision, loader failure
+with a missing tool and clean worker teardown. The regular launcher tests
+also exercise warmup and failure with the remote option selected. An OpenSSH
+loopback rehearsal took 1.093 s. It used ephemeral pinned keys and a forced
+command, verified one synthetic SAM3 tool round trip through the real RPC
+client, rejected an unsupported SSH command and closed every session. A
+separate deployment check on the selected GPU host remains due. The public
+playground continues to report read-only mode.
