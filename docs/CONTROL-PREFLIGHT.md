@@ -1436,4 +1436,67 @@ The station reported a provisional camera transform. At 19:32 UTC the
 normal Robo-house queue reported connected hardware, ready for admission,
 with no queued entries. Idle mode was disabled. This inspection used no
 queue entry, identity submission, arm command or physical recording.
-The website remains on the previously verified camera-only release.
+At that time the website remained on the previously verified camera-only release.
+
+## Bounded pitch for lower markers
+
+The [December 13 release](https://github.com/andlyu/blupe-graph-as-policy/commit/ea288add44e795608c37b19a83a8f9c929a0d6f9)
+adds a signed wrist pitch search to the overhead keyboard task. The
+marker workflow digest and the GaP and BluPe pins at the top of this report
+are unchanged. The reviewed setup digest covers the pitch direction,
+limit, upper bound on pickup surface height and release roll. Existing
+setups retain their previous orientation. The public camera graph has
+no such binding and cannot send motion.
+
+The geometry check uses the two nominal pad boxes from the pinned
+linear_4310 reference. Their midpoint box slides by the mean of the two
+jaw translations. The maximum norm occurs at a corner at one of the two
+stroke endpoints. With the unchanged 30 mm tool minimum the resulting
+optimistic center bound is 14.269 mm for any rotation. Restricting pitch
+to 0.5 rad, allowing 0.01 rad initial alignment error and reserving at
+least 2 mm for translation error raises this bound to 17.589 mm. Each
+actual candidate also reserves the rotational error for the part radius,
+checks both slide endpoints, support clearance, keyboard clearance and
+the route. Neither number establishes actual contact or clearance. The
+overhead center is the midpoint of visible depth extrema.
+
+The initial six pitch cases failed on the previous schema at `1471d99`.
+The new tests use synthetic left-arm observations, the full marker graph,
+RunnerController, the canonical validator and an isolated transport.
+Forward kinematics of the serialized closing waypoint produced these
+heights relative to the arm base.
+
+| Synthetic center | Selected pitch | Tool height | Left and right pad lower edges |
+| --- | --- | --- | --- |
+| 20.4 mm | −0.26 rad | 30.401 mm | 17.975 and 18.021 mm |
+| 19.0 mm | −0.39 rad | 30.201 mm | 16.614 and 16.682 mm |
+
+Both fixtures reached the end of the workflow with the other arm
+unchanged. Reversing the first tilt failed release planning. Too little
+tilt, a high support, a narrow barrel, axis misalignment, an 11 mm
+center and an out-of-range tool target each failed before any packet.
+These cases do not establish physical grasp or placement.
+
+`bash tools/run.sh -m unittest discover -s tests -v` passed all 74 tests
+locally in 18.233 s (exit 0). [GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49155411620)
+passed on the same revision.
+
+The isolated host gate passed 74 tests in 119.743 s (exit 0) with the
+network disabled. The SHA-256 of the preflight log is
+`93b64b54e6831576f9d11284bf87f27fed621d300310308ee00b8aa3a7ef43ad`.
+The service reported the expected working directory, HTTP 200 and an
+active camera-only session. At 19:51 UTC the anonymous **Check pen and
+keyboard** action on the [public playground](https://graph-as-policy.54.209.185.15.sslip.io/)
+returned HTTP 200 and showed the same measured gap as the API. Both
+arms covered both centers horizontally. In each base the estimated pen
+top was 16.3 mm, the center 9.8 mm and the nominal vertical pad floor
+20.5 mm. The center was 7.8 mm below even the optimistic pitch search
+bound. The calibration status was `experimental_requires_fresh_validation`.
+At 19:40 UTC, before deployment, the observed center was 11.0 mm.
+A separate fresh longitudinal profile found no green section reaching the
+vertical pad floor. The earlier stale frame was discarded.
+
+No robot queue, identity submission, movement or recording occurred.
+Physical execution still requires a reachable scene, checked calibration,
+a bound setup and verified active collision guard. The physical outcome,
+method timing and replay remain unverified.

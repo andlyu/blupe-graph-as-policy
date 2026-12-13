@@ -550,7 +550,7 @@ before any completion claim.
   actual packet generator/serializer/validator revisions, required CI/preflight
   command/result and endpoint/interior/invalid-input/zero-dispatch coverage):
   See the [offline control coverage](CONTROL-PREFLIGHT.md) and the
-  [production-host preflight](CONTROL-PREFLIGHT.md#replay-admission-and-camera-gap-recovery).
+  [production-host preflight](CONTROL-PREFLIGHT.md#bounded-pitch-for-lower-markers).
   The [pose planning fixture](CONTROL-PREFLIGHT.md#pose-planning-from-calibrated-targets)
   links a calibrated target to a bounded native packet through real GaP nodes.
   The [Robo-house gateway preflight](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
@@ -638,13 +638,13 @@ before any completion claim.
   [Public Robo-house playground, camera-only Run](https://graph-as-policy.54.209.185.15.sslip.io/).
 - Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
-  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#replay-admission-and-camera-gap-recovery)
+  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#bounded-pitch-for-lower-markers)
   verifies the promoted camera-only Run revision. The [earlier camera check](CONTROL-PREFLIGHT.md#current-read-only-release)
   verified disabled Run and advancing live
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [efe8bd46f87372195e2416c5b9c56f81d7eb4963](https://github.com/andlyu/blupe-graph-as-policy/commit/efe8bd46f87372195e2416c5b9c56f81d7eb4963).
+  [ea288add44e795608c37b19a83a8f9c929a0d6f9](https://github.com/andlyu/blupe-graph-as-policy/commit/ea288add44e795608c37b19a83a8f9c929a0d6f9).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
@@ -687,6 +687,13 @@ before any completion claim.
   The replay follow-up covered publication, isolated 180-second test gates
   and a 30-second anonymous numerical scene check on the same origins and
   station with no identity submission, physical run or footage retained.
+  The researcher then requested “Increase the grip range...” for this
+  task under the same AGENTS.md harness instructions. The scoped notice
+  and approval contexts covered publishing the [bounded pitch planner](CONTROL-PREFLIGHT.md#bounded-pitch-for-lower-markers),
+  anonymous numerical checks up to 30 seconds per check and offline gates
+  up to 180 seconds each on the same origins and both Robo-house arms.
+  No queue, identity, robot motion or video recording was used. The
+  separate clearance confirmation concerned a hardware check only.
 - Physical execution (date, method/configuration, YAM station/arm IDs, run ID):
 - Live physical arm footage (website location and evidence link):
 - Just-completed replay URL / matching run reference / immediate availability
