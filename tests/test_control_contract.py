@@ -1,4 +1,6 @@
 """Exercise parsed GaP workflows through the actual YAM packet generator and serializer."""
+from contextlib import ExitStack
+import gc
 import io
 from itertools import product
 import json
@@ -116,8 +118,13 @@ class ControlContract(unittest.TestCase):
         network = patch("remote_yam.session.request.urlopen", side_effect=wire)
         network.start()
         self.addCleanup(network.stop)
+        self._policy_cleanup = self.enterContext(ExitStack())
 
     def policy(self, station, graph, *, overhead=None, **report_changes):
+        # Every fixture uses one policy at a time. Release the previous worker
+        # and collect its tool bindings before loading another MuJoCo model.
+        self._policy_cleanup.close()
+        gc.collect()
         report = json.loads((FIXTURES / f"roboharness-{STATIONS[station]}-calibration.json").read_text())
         profile = workspace_for_robot(station)
         if profile.joint_offsets_rad is not None:
@@ -144,7 +151,7 @@ class ControlContract(unittest.TestCase):
                 policy._thread.join(2)
                 self.assertFalse(policy._thread.is_alive())
 
-        self.addCleanup(stop_and_join)
+        self._policy_cleanup.callback(stop_and_join)
         return policy
 
     def api(self, station):
@@ -231,10 +238,10 @@ class ControlContract(unittest.TestCase):
 
     def test_session_denial_and_lease_loss_bypass_subgraph_recovery(self):
         station = "yam-1"
-        initial = feedback(station)
         for issue in ("denial", "lease", "cursor", "native rejection"):
             with self.subTest(issue=issue):
                 policy = self.policy(station, recovery_workflow("read_state"))
+                initial = feedback(station)
                 if issue == "denial":
                     first = SessionAPIError("Synthetic access denied", status=403)
                 elif issue == "lease":
