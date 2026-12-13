@@ -976,7 +976,7 @@ surface. The workflow records the original graph's SHA-256. The adaptation
 made no additional authoring model requests.
 
 The GaP loader validated the marker candidate SHA-256
-`fccd00b522756d7bb800561fb166c92e643ae9dd989868c04c4b01761510d`.
+`fccd00b522756d7bb800561fb166c92e62c843ae9dd989868c04c4b01761510d`.
 The offline executor exercised successful placement, grasp rejection and
 surface placement rejection. Rejected grasps reached the failure exit before
 transfer. The real verifier rejected an overhang, a floating marker, a marker
@@ -1024,3 +1024,20 @@ passed for the same commit. The public HTTPS home, browser script and anonymous
 session returned HTTP 200 at 14:47:42 UTC. The playground identified
 Graph-as-Policy and the Robo-house block-in-box task and reported read-only
 mode and missing reviewed setup. This promotion made no robot queue requests.
+
+## Public marker-on-keyboard preview
+
+At 16:20 UTC on December 13, 2026, the public playground served
+[`6e0adb5eb8b85f15aa2f38114a106fc690c27e33`](https://github.com/andlyu/blupe-graph-as-policy/commit/6e0adb5eb8b85f15aa2f38114a106fc690c27e33)
+with the marker-on-keyboard task and its exact generated-sequence adaptation.
+The offline deployment gate verified the published workflow fingerprint and
+all 57 checks passed in 69.374 s. The isolated test service ran for 74.407 s.
+The release log SHA-256 was
+`09b2e701f1b44be55ad744839e81708de4cc976c1ddbe1dc954a019202199d32`.
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49132747341)
+passed on the same code revision.
+
+The public HTTPS homepage, script and anonymous session returned HTTP 200.
+The session identified the marker task and its read-only mode and reported
+that the reviewed setup is pending. The physical marker run and replay
+remain unverified.
