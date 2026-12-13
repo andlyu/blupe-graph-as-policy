@@ -26,6 +26,7 @@ from .marker_reach import inspect_marker_scene
 from .marker_rgbd import MARKER_NAMES, MARKER_RGBD, MarkerNotFound
 from .policy import GraphAsPolicy, station_control
 from .replay import GaPCameraReplay
+from .simulation_review import REVIEW_PATH, matches_marker_workflow, review_asset
 from .task_setup import TaskSetup, validate_task_setup
 from .transport import GaPSessionAPI
 from .workflow import UNBOUND_SETUP
@@ -142,6 +143,7 @@ class GaPPlayground(HostedRunner):
         self.workflow_path = workflow_path
         self.task_setup = task_setup
         self.task_prompt = task.strip()
+        self.marker_simulation_review = matches_marker_workflow(workflow_path, robot_id, self.task_prompt)
         self.calibration_id = calibration_id
         self.underlying_models = underlying_models.copy()
         self.reference_perception = reference_perception
@@ -181,6 +183,10 @@ class GaPPlayground(HostedRunner):
                   b'target="_blank" rel="noopener noreferrer">Run locally')
         if native.count(marker) != 1 or native.count(status) != 1 or native.count(source) != 2:
             raise RuntimeError("The pinned BluPe playground asset hook changed")
+        simulation_link = (
+            f'<p class="gap-sim-entry"><a href="{REVIEW_PATH}">Review simulation runs</a></p>'.encode()
+            if self.marker_simulation_review else b""
+        )
         return native.replace(
             marker, b'<link rel="stylesheet" href="/static/graph-as-policy.css">\n  '
             b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker,
@@ -192,7 +198,8 @@ class GaPPlayground(HostedRunner):
             b'<span id="gapSceneResult" role="status" aria-live="polite" aria-atomic="true">'
             b'Read the top camera without moving the arms.</span></div>'
             b'\n      <details id="gapRunTiming" hidden open>'
-            b'<summary>Recorded run timing</summary><ul id="gapRunTimingItems"></ul></details>',
+            b'<summary>Recorded run timing</summary><ul id="gapRunTimingItems"></ul></details>'
+            + simulation_link,
         ).replace(
             b'<button id="pastRunsCloudView"', b'<button id="pastRunsCloudView" hidden disabled',
         ).replace(
@@ -202,6 +209,14 @@ class GaPPlayground(HostedRunner):
 
     async def public_extension(self, scope, receive, send, headers):
         if scope["method"] == "GET":
+            if self.marker_simulation_review and (
+                scope["path"] == REVIEW_PATH or scope["path"].startswith(REVIEW_PATH + "/")
+            ):
+                asset = review_asset(scope["path"])
+                if asset is None:
+                    raise RequestError(404, "No simulation evidence at that address.")
+                await self.respond(send, 200, *asset)
+                return True
             match = re.fullmatch(r"/api/marker-runs/([0-9a-f]{32})", scope["path"])
             if match:
                 try:

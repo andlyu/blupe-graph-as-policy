@@ -32,7 +32,9 @@
       "simulated_seconds": 10.399999999999867,
       "verified_grasp": true,
       "verified_placement": true,
-      "hardware_motion_sent": false
+      "hardware_motion_sent": false,
+      "simulation_id": "nominal",
+      "review_path": "/simulation/marker-on-keyboard/nominal"
     },
     {
       "runner_name": "Andrew",
@@ -56,7 +58,9 @@
       "simulated_seconds": 9.839999999999879,
       "verified_grasp": true,
       "verified_placement": true,
-      "hardware_motion_sent": false
+      "hardware_motion_sent": false,
+      "simulation_id": "angled",
+      "review_path": "/simulation/marker-on-keyboard/angled"
     }
   ],
   "previous_detector": {

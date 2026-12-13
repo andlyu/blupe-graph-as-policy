@@ -30,6 +30,7 @@ from blupe_gap.camera_run import MARKER_GRAPH
 from blupe_gap.marker_rgbd import MARKER_RGBD
 from blupe_gap.playground import GaPPlayground
 from blupe_gap.reference_perception import ReferencePerception
+from blupe_gap.simulation_review import REVIEW_PATH, matches_marker_workflow
 from blupe_gap.task_setup import task_setup_snapshot
 
 from test_control_contract import FIXTURES, REFERENCE_SKILLS, feedback, overhead_bundle, reviewed_setup, tool, workflow
@@ -481,6 +482,57 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         rgb[299:385, 206:216] = [50, 111, 44]
         rgb[204:300, 342:640] = [35, 37, 40]
         return station, report, rgb, width, height
+
+    async def test_simulation_review_matches_the_saved_marker_workflow_and_is_public(self):
+        self.assertEqual((await self.request("GET", REVIEW_PATH))[0], 401)
+        station, report, *_ = self.marker_frame()
+        marker = json.loads(MARKER_GRAPH.read_bytes())
+        task = marker["meta"]["description"]
+        self.config_path.write_text(json.dumps({**self.config, "robot_id": station, "task": task,
+            "workflow_path": str(MARKER_GRAPH), "perception_mode": MARKER_RGBD,
+            "calibration_id": report["calibration_id"]}))
+        cfg = read_config(self.config_path)
+        self.app = GaPPlayground(**cfg, hardware_control=False, camera_runs=True)
+        self.addCleanup(shutil.rmtree, self.app.root, True)
+
+        self.assertIn(REVIEW_PATH.encode(), (await self.request("GET", "/"))[2])
+        self.assertEqual((await self.request("GET", REVIEW_PATH))[0], 200)
+        for slug, duration, commands in (("nominal", b"10.40 s", b"15"), ("angled", b"9.84 s", b"14")):
+            status, headers, body = await self.request("GET", f"{REVIEW_PATH}/{slug}")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers[b"content-type"], b"text/html; charset=utf-8")
+            self.assertIn(b"Marker placement simulation", body)
+            self.assertIn(f'/{slug}" aria-current="page"'.encode(), body)
+            self.assertIn(duration, body)
+            self.assertIn(b"<dd>" + commands + b"</dd>", body)
+            for index in range(1, 5):
+                path = f"{REVIEW_PATH}/{slug}-{index}.webp"
+                self.assertIn(path.encode(), body)
+                status, headers, frame = await self.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers[b"content-type"], b"image/webp")
+                with Image.open(io.BytesIO(frame)) as image:
+                    self.assertEqual(image.size, (640, 480))
+                    image.load()
+        status, _, raw = await self.request("GET", f"{REVIEW_PATH}/results.json")
+        self.assertEqual(status, 200)
+        results = json.loads(raw)
+        self.assertTrue(all(run["verified_placement"] and not run["hardware_motion_sent"]
+                            for run in results["simulated_rollouts"]))
+        self.assertEqual((await self.request("GET", f"{REVIEW_PATH}/missing.webp"))[0], 404)
+        self.assertEqual((await self.request("POST", "/api/run"))[0], 401)
+        session = await self.connect()
+        self.assertTrue(session["read_only"] and session["gap_camera_run"])
+        self.assertEqual((await self.request("POST", "/api/run", payload=self.payload()))[0], 503)
+        self.wire.assert_not_called()
+
+        marker["meta"]["authoring_candidate_sha256"] = hashlib.sha256(MARKER_GRAPH.read_bytes()).hexdigest()
+        marker["meta"]["task_setup_sha256"] = "0" * 64
+        self.workflow_path.write_text(json.dumps(marker))
+        self.assertTrue(matches_marker_workflow(self.workflow_path, station, task))
+        marker["nodes"].clear()
+        self.workflow_path.write_text(json.dumps(marker))
+        self.assertFalse(matches_marker_workflow(self.workflow_path, station, task))
 
     async def test_camera_run_stops_in_the_real_marker_graph_and_retains_no_private_fields(self):
         station, report, rgb, width, height = self.marker_frame()

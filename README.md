@@ -70,6 +70,11 @@ the body and fixture dimensions to test alternative setups. The workflow
 reloads the camera observations and computes motion from measured arm state
 on each trial. The original candidate remains reusable.
 
+**Review simulation runs** opens the two captured rollouts from the Robo-house
+marker playground. Each review shows the observed stages, outcome, runner,
+command count and simulated duration. It also links to the full settings
+and offline packet results.
+
 ## Run the offline contract check
 
 Use Python 3.12+, Git, Bash and `patch`.

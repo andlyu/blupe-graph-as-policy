@@ -41,3 +41,43 @@
 .meetingConsole .meetingPromptDock #gapRecorderStatus,
 .meetingConsole .meetingPromptDock #gapCameraStatus { color: #e4efff; }
 #gapCameraStatus a { color: inherit; text-decoration: underline; }
+.gap-sim-entry { margin: 6px 0; font: 600 13px/1.4 system-ui, sans-serif; }
+.gap-sim-entry a { color: inherit; }
+.gap-sim-review {
+  margin: 0;
+  background: #f4f6f3;
+  color: #1a2621;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+.gap-sim-review main { max-width: 1010px; margin: auto; padding: 28px 24px 42px; }
+.gap-sim-review a { color: #21563f; text-underline-offset: 3px; }
+.gap-sim-review header { margin: 24px 0 20px; }
+.gap-sim-review header p { margin: 0; color: #526259; font-size: 14px; }
+.gap-sim-review h1 { margin: 4px 0; font-size: clamp(28px, 5vw, 44px); line-height: 1.1; }
+.gap-sim-review nav { display: flex; flex-wrap: wrap; gap: 8px; }
+.gap-sim-review nav a {
+  border: 1px solid #bdc9c1;
+  border-radius: 5px;
+  padding: 6px 12px;
+  text-decoration: none;
+}
+.gap-sim-review nav [aria-current] { border-color: #274e3e; background: #274e3e; color: white; }
+.gap-sim-review dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px 20px;
+  margin: 22px 0;
+  border-block: 1px solid #cbd5cf;
+  padding-block: 12px;
+}
+.gap-sim-review dt { color: #526259; font-size: 13px; }
+.gap-sim-review dd { margin: 0; font-weight: 650; }
+.gap-sim-frames { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.gap-sim-frames figure { margin: 0; background: white; border: 1px solid #cbd5cf; border-radius: 6px; overflow: hidden; }
+.gap-sim-frames img { display: block; width: 100%; height: auto; }
+.gap-sim-frames figcaption { padding: 9px 12px; font-size: 14px; }
+.gap-sim-review footer { margin-top: 20px; }
+@media (max-width: 560px) {
+  .gap-sim-review main { padding-inline: 15px; }
+  .gap-sim-frames { grid-template-columns: minmax(0, 1fr); }
+}

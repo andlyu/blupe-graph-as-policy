@@ -741,8 +741,12 @@ before any completion claim.
   measured about 48 mm of margin around the visible marker region and
   about 103 mm of hand separation. The full simulated body rested on the
   keyboard in physics. The final image contains a partial marker view.
-  Physical task execution and the associated public simulation and camera
-  replays remain pending.
+  The camera-only release candidate serves the two runs at
+  `/simulation/marker-on-keyboard/nominal` and
+  `/simulation/marker-on-keyboard/angled`. Each page links the captured
+  stages and [numeric evidence](evidence/robohouse-marker-packet-preflight.json)
+  to the saved marker workflow. Public deployment verification and
+  association with a completed physical run remain pending.
 - Per-run timing verification (tester/date, browser/session/network and robot
   readiness; evidence for every run in the timing table above):
 - Optional diagnostic context (site entry `t_entry`, starting state and
