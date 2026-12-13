@@ -1,5 +1,7 @@
 # Graph-as-Policy on BluPe
 
+[Open the read-only Robo-house playground](https://graph-as-policy.54.209.185.15.sslip.io/)
+
 The adapter runs [Graph-as-Policy](https://github.com/graph-robots/graph-as-policy) v3 workflow artifacts through the upstream Python executor. It connects GaP's tool registry to the existing BluPe YAM trajectory builder, packet bridge and session controller. See the [integration checklist](docs/COMPLETION-CHECKLIST.md) for acceptance status.
 
 ## Run the offline contract check

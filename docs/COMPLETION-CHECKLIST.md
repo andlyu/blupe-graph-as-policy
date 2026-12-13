@@ -551,22 +551,19 @@ before any completion claim.
   before loading/running, completed stages and matching lifecycle evidence):
 - Failure/stall status and available recovery evidence:
 - Website URL:
-  Pending. The standalone launcher expects a dedicated HTTPS origin in front
-  of its loopback service. The existing
-  [BluPe hosting gallery](https://github.com/andlyu/blupe-remote-bots/blob/main/codex-runner/docs/hosted-works.md)
-  links to research playgrounds served at separate HTTPS origins. This
-  deployment still needs an origin.
-- Deployment startup evidence: The [read-only HTTPS check](CONTROL-PREFLIGHT.md#staged-deployment-startup)
-  verified the local launcher behind a proxy, including the link to this
-  source and the server-side Run gate. Public deployment is pending.
+  [Public Robo-house playground, read-only](https://graph-as-policy.54.209.185.15.sslip.io/).
+- Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
+  verified the HTTPS page, its source link, a read-only browser session, and
+  the server-side Run rejection. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  Website deployment and deployed revision pending.
+  [bd64c06d5486b85bbce7fa0d54f612428f696869](https://github.com/andlyu/blupe-graph-as-policy/commit/bd64c06d5486b85bbce7fa0d54f612428f696869).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
-  GitHub reports the [source repository](https://github.com/andlyu/blupe-graph-as-policy)
-  public. Website and demo materials await a deployment and physical run.
+  The [source repository](https://github.com/andlyu/blupe-graph-as-policy) and
+  [HTTPS preview](https://graph-as-policy.54.209.185.15.sslip.io/) are public.
+  Physical demo results and replay evidence await the representative run.
 - User-directed visibility exceptions (write "none", or affected materials/scope,
   current visibility, explicit user instruction/change, date and reference):
 - Physical-test authorization/scope (source path/heading or commit URL, website
@@ -600,8 +597,8 @@ before any completion claim.
   exception outcome if applicable (otherwise "none"):
 - Timed screen recording / matching physical run evidence and clock correlation:
 - Remaining gaps: Live provider and model validation, representative task workflow,
-  deployed CI/release and station predictive-safety evidence, live playground
-  and identity verification, a confirmed station/task scope, physical execution
+  full preflight for the command-enabled deployment, deployed station predictive-safety evidence,
+  command-enabled UI and identity verification, confirmed station/task scope, physical execution
   and task outcome, matched run timing, recordings, and live and historical
   replay checks. The [read-only station evidence](CONTROL-PREFLIGHT.md#read-only-station-calibration-check)
   documents the gap between public telemetry and a deployed collision-guard

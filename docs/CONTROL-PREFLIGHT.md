@@ -244,3 +244,23 @@ remain in place.
 After the fixture change, the full local suite passed 29 checks in 7.515 s
 of test time. This was an offline verification with synthetic images and a
 transport spy.
+
+## Public read-only deployment
+
+On December 12, 2026 at 11:32 p.m. Pacific, the public
+[GaP playground](https://graph-as-policy.54.209.185.15.sslip.io/) served
+[bd64c06d5486b85bbce7fa0d54f612428f696869](https://github.com/andlyu/blupe-graph-as-policy/commit/bd64c06d5486b85bbce7fa0d54f612428f696869)
+via its own service and HTTPS route. The homepage and browser assets returned
+HTTP 200 and linked to this repository. A fresh browser session reported
+`read_only: true`. An authenticated, empty Run request returned HTTP 503
+with the read-only explanation. The existing ER 2 homepage also returned
+HTTP 200. The verification sent no identities, acquired no queue lease and
+requested no camera frames.
+
+The corrected source passed the
+[29-test GitHub Actions check](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49082019150).
+The deployment host passed the corrected camera fixture, then the kernel
+terminated the full offline test process under memory pressure. The isolated
+preview uses the read-only launcher. Before enabling commands, the complete
+release preflight must pass in the deployment environment and the checklist's
+model, station and run prerequisites must be verified.
