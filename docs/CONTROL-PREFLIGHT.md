@@ -1500,3 +1500,48 @@ No robot queue, identity submission, movement or recording occurred.
 Physical execution still requires a reachable scene, checked calibration,
 a bound setup and verified active collision guard. The physical outcome,
 method timing and replay remain unverified.
+
+## Replay simulated marker scenes through the BluPe packet validator
+
+The two verified RoboSimStudio marker placements exercised the saved
+GaP graph `c7105357a95dd2dcb6bd4c4bf3f8a25515174502614d73312df2d25b87debeb2`.
+The rendered RGB-D was also encoded with BluPe's native JPEG/color and
+16-bit depth bundle, then replayed through the production decoder, marker
+detector, graph runner, trajectory generator and HTTP serializer. The
+BluPe dependency remained at `5d8e056c47ea837a78dd8b9f6e05f08847b48e18`.
+
+On the prior detector, JPEG fringes added underlying surface pixels to
+the marker detection. One scene's inferred center moved from 34.70 mm
+to 19.03 mm above the arm base. The workspace check rejected all four
+fixture runs before handing any packet to the transport. The regression
+test reproduced a 17.5 mm height error on a synthetic contour containing
+a fringe at a separate height.
+
+The detector now separates arm-frame height layers at 4 mm gaps.
+It requires at least 30 samples and 75% of the valid points when the
+contour spans multiple layers. Both clean and contaminated frames keep
+the existing shape and gripper checks. Mixed heights with no dominant
+layer produce a perception error. Joint, workspace, contact and
+dispatch limits are unchanged.
+
+The corrected graph verified grasp and placement in all four offline
+replays. Across the two starting headings and two encoder fixtures,
+the real serializer passed 13–15 trajectory packets with 173–242
+waypoints per fixture. Packet capture confirmed exact gripper endpoints,
+contiguous cursor IDs, joint pacing and preservation of the right arm.
+The camera images were rendered and the settled feedback was synthetic.
+All requests terminated in a local transport stub. The current public
+camera-only release still needs deployment of this correction. Physical
+calibration, result, timing and replay remain open.
+
+Both dynamics trials passed again with the corrected detector. The
+[numeric evidence](evidence/robohouse-marker-packet-preflight.json) includes
+the simulation settings, the failed and corrected packet replays, and
+the local suite result. All 75 tests passed in 20.100 s.
+
+The [public playground](https://graph-as-policy.54.209.185.15.sslip.io/)
+returned a fresh read-only scene check at 22:37 UTC. The estimated
+physical marker center was 10.8 mm above both bases, 6.8 mm below the
+nominal pickup floor for the allowed pitch range. The response retained
+the experimental calibration status. This action used zero queue
+entries, identity submissions, motion commands and retained images.

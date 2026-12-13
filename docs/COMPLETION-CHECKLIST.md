@@ -571,6 +571,10 @@ before any completion claim.
   The [full route regression](CONTROL-PREFLIGHT.md#tabletop-marker-reach-and-route-checks)
   adds pre-dispatch checks through withdrawal, interrupted planning and
   a complete offline marker graph with a synthetic raised pickup.
+  The [native RGB-D replay regression](CONTROL-PREFLIGHT.md#replay-simulated-marker-scenes-through-the-blupe-packet-validator)
+  preserved the saved graph and all command limits, reproduced the
+  JPEG depth contamination with zero packets and passed four corrected
+  offline packet replays. The corrected revision is a source candidate.
   Command-enabled verification remains pending.
 - Representative task acceptance (capability/task, approach/grasp/lift/transfer/
   release/withdrawal where applicable, fresh verified outcome, exclusions and

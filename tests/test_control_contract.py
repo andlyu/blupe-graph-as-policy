@@ -33,7 +33,7 @@ from blupe_gap.author import (
     MODEL, REGION, UNBOUND_SETUP, bind_candidate, main as author_main, tool_catalog, write_candidate,
 )
 from blupe_gap.marker_reach import _pad_heights, check_marker_route, describe_reach
-from blupe_gap.marker_rgbd import MARKER_RGBD
+from blupe_gap.marker_rgbd import MARKER_RGBD, MarkerNotFound, locate_green_marker
 from blupe_gap.policy import GraphAsPolicy, ObjectObservation, yam_tools
 from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
 from blupe_gap.task_setup import OVERHEAD_KEYBOARD, task_setup_snapshot, validate_task_setup
@@ -1121,6 +1121,25 @@ class ControlContract(unittest.TestCase):
                     for point in body["waypoints"]:
                         self.assertEqual(point["right_joints_deg"], home["right_joints_deg"])
                         self.assertEqual(point["right_gripper"], home["right_gripper"])
+
+    def test_marker_rgbd_rejects_depth_bleed_and_ambiguous_layers(self):
+        rgb = np.full((180, 320, 3), 155, dtype=np.uint8)
+        rgb[49:58, 44:148] = (12, 145, 19)
+        depth = np.full(rgb.shape[:2], .900, dtype=np.float32)
+        depth[50:58, 44:148] = .865
+        camera = {"depth_intrinsics": {"fx": 600., "fy": 600., "ppx": 160., "ppy": 90.,
+                                      "coeffs": [0.] * 5},
+                  "T_base_camera": {"left": [[1., 0., 0., 0.], [0., -1., 0., 0.],
+                                             [0., 0., -1., .900], [0., 0., 0., 1.]]}}
+        snapshot = DepthSnapshot(rgb, depth, {"camera": "top"}, {"cameras": {"top": camera}}, b"")
+        # A fringe from a green contour can lie on the underlying surface.
+        geometry = locate_green_marker(snapshot, "left")
+        self.assertAlmostEqual(geometry["center"]["z"], .035, places=5)
+        self.assertLess(geometry["extent"]["z"], .001)
+        # With no dominant layer, the contour provides inadequate grasp evidence.
+        depth[53:58, 44:148] = .900
+        with self.assertRaisesRegex(MarkerNotFound, "depth layers"):
+            locate_green_marker(snapshot, "left")
 
     def test_marker_rgbd_resolves_green_pixels_using_native_depth_and_rejects_ambiguity(self):
         station = "robot-ba8413962083809c"

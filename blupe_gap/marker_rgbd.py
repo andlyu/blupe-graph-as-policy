@@ -58,6 +58,17 @@ def locate_green_marker(snapshot: DepthSnapshot, arm: str) -> OrientedBoundingBo
     rays, origin = overhead_camera_rays(snapshot, rows[valid], cols[valid], arm)
     points = rays * depth[valid, None] + origin
 
+    # JPEG chroma can bleed beyond the marker onto the bench or keys. A
+    # separate height layer must not pull the measured box toward that surface.
+    # Keep sloped marker surfaces continuous and require a dominant layer.
+    by_height = np.argsort(points[:, 2])
+    gaps = np.flatnonzero(np.diff(points[by_height, 2]) >= .004) + 1
+    if gaps.size:
+        layer = max(np.split(by_height, gaps), key=len)
+        if len(layer) < max(30, .75 * len(points)):
+            raise MarkerNotFound("The green region has ambiguous depth layers")
+        points = points[layer]
+
     # Fit the long axis in the arm-base plane. Keep the full observed extent,
     # including the height range used to verify support on the keyboard.
     origin = points.mean(axis=0)
