@@ -1,12 +1,14 @@
 """Launch the standalone BluPe Graph-as-Policy playground."""
 
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 
 import uvicorn
 
 from .playground import GaPPlayground
+from .reference_perception import open_reference_perception
 
 
 def read_config(path: Path) -> dict:
@@ -30,15 +32,20 @@ def main():
     parser.add_argument("--config", required=True, type=Path, help="Operator-owned playground JSON")
     parser.add_argument("--port", type=int, default=8080, help="Loopback port for the HTTPS reverse proxy")
     parser.add_argument("--read-only", action="store_true", help="Serve the playground without admitting robot runs")
+    parser.add_argument("--reference-skills", type=Path, help="Pinned Open Robot Skills checkout with installed reference tool bundles")
     args = parser.parse_args()
-    try:
-        config = read_config(args.config)
-        app = GaPPlayground(**config, hardware_control=not args.read_only)
-    except (ValueError, OSError) as exc:
-        parser.error(str(exc))
-    if not args.read_only and not app.replays.ready():
-        parser.error("Physical runs require FFmpeg for replay recording. Install FFmpeg or use --read-only.")
-    uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
+    with ExitStack() as resources:
+        try:
+            config = read_config(args.config)
+            app = GaPPlayground(**config, hardware_control=not args.read_only)
+            if not args.read_only:
+                if not app.replays.ready():
+                    parser.error("Physical runs require FFmpeg for replay recording. Install FFmpeg or use --read-only.")
+                if args.reference_skills:
+                    app.reference_perception = resources.enter_context(open_reference_perception(args.reference_skills))
+        except (ValueError, OSError, RuntimeError) as exc:
+            parser.error(str(exc))
+        uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
 
 
 if __name__ == "__main__":

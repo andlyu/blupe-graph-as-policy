@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import gc
 import io
+from importlib.util import module_from_spec, spec_from_file_location
 from itertools import product
 import json
 import math
@@ -15,6 +16,9 @@ from urllib.error import HTTPError
 import numpy as np
 from scipy.spatial.transform import Rotation
 from gap_core.errors import GraphValidationError, NodeExecutionError
+from gap.skills import SkillsRegistry
+from gap_core.tools import ToolRegistry
+from gap_core.types import pose_to_matrix
 from remote_yam.api_depth import ApiDepth, DepthSnapshot
 from remote_yam.controller import RunnerController
 from remote_yam.controller_workspace import workspace_for_robot
@@ -24,9 +28,11 @@ from remote_yam.session import MAX_WAYPOINTS_PER_PACKET, SessionAPIError
 from remote_yam.providers import PolicyComplete
 
 from blupe_gap.policy import GraphAsPolicy
+from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
 from blupe_gap.transport import GaPSessionAPI
 
 FIXTURES = Path(__file__).resolve().parents[1] / ".deps/blupe/codex-runner/tests/fixtures"
+REFERENCE_SKILLS = Path(__file__).resolve().parents[1] / ".deps/reference-skills"
 STATIONS = {"yam-1": "yam1", "robot-ba8413962083809c": "robohouse"}
 ARMS = ("left", "right")
 
@@ -120,7 +126,7 @@ class ControlContract(unittest.TestCase):
         self.addCleanup(network.stop)
         self._policy_cleanup = self.enterContext(ExitStack())
 
-    def policy(self, station, graph, *, overhead=None, **report_changes):
+    def policy(self, station, graph, *, overhead=None, reference_perception=None, **report_changes):
         # Every fixture uses one policy at a time. Release the previous worker
         # and collect its tool bindings before loading another MuJoCo model.
         self._policy_cleanup.close()
@@ -142,7 +148,7 @@ class ControlContract(unittest.TestCase):
         policy = GraphAsPolicy(
             workflow_path=self.workflow_path, recording_root=self.root,
             robot_id=station, calibration_report=report, calibration_id=expected_calibration,
-            overhead=overhead,
+            overhead=overhead, reference_perception=reference_perception,
         )
 
         def stop_and_join():
@@ -339,6 +345,125 @@ class ControlContract(unittest.TestCase):
                       self.assertRaisesRegex(NodeExecutionError, expected)):
                     policy.build_trajectory("offline fixture", initial, 0)
                 self.assertIsNone(policy._overhead_frame)
+        self.assertEqual(self.sent, [])
+
+    def test_reference_skill_receives_calibrated_pixels_and_returns_box_without_actuation(self):
+        self.assertEqual((REFERENCE_SKILLS / "SOURCE_REVISION").read_text().strip(), SKILLS_REVISION)
+        skills = SkillsRegistry()
+        skills.discover(REFERENCE_SKILLS / "skills", only=["perceiving-objects"])
+        spec = spec_from_file_location("reference_geometry_fixture", REFERENCE_SKILLS / "tools/geometry/_impl.py")
+        geometry = module_from_spec(spec)
+        spec.loader.exec_module(geometry)
+
+        calls = []
+        first = {"x1": 318., "y1": 183., "x2": 323., "y2": 188.}
+        second = {"x1": 80., "y1": 105., "x2": 85., "y2": 110.}
+
+        def detect(image, query, box_threshold, text_threshold):
+            calls.append("dino")
+            self.assertEqual(query, "object.")
+            return {"detections": [
+                {"box": first, "label": "object", "score": .9},
+                {"box": second, "label": "object", "score": .8},
+            ]}
+
+        def compare(prompt, image):
+            calls.append("vlm")
+            self.assertIn("block", prompt)
+            return {"text": "A"}
+
+        def segment(image, box):
+            calls.append("sam3")
+            self.assertEqual(box, first)
+            mask = np.zeros(image.shape[:2], dtype=np.uint8)
+            mask[183:187, 318:322] = 255
+            return {"masks": [mask], "scores": [.95]}
+
+        def project_mask(mask, depth, intrinsics, camera_pose):
+            calls.append("projection")
+            return {"points": {"points": geometry.mask_to_world_points(
+                mask > 0, depth, intrinsics, pose_to_matrix(camera_pose),
+            )}}
+
+        def fit_box(points):
+            calls.append("obb")
+            xyz = points["points"]
+            return {"obb": {
+                "center": dict(zip("xyz", xyz.mean(axis=0))),
+                "extent": dict(zip("xyz", np.ptp(xyz, axis=0) / 2)),
+                "orientation": {"w": 1., "x": 0., "y": 0., "z": 0.},
+            }}
+
+        tools = ToolRegistry()
+        for name, fn in {
+            "grounding-dino.detect": detect, "vlm.query": compare, "sam3.segment_box": segment,
+            "geometry.mask_to_world_points": project_mask, "geometry.filter_and_compute_obb": fit_box,
+        }.items():
+            tools.register_callable(name, fn, summary="Offline fixture")
+
+        station = "robot-ba8413962083809c"
+        now = 1788600000.2
+        captured_at = now - .05
+        camera = ApiDepth("https://offline.invalid", robot_id=station, clock=lambda: now)
+        graph = workflow({
+            "capture": tool("capture_overhead_rgbd"),
+            "locate": tool("locate_overhead_object", object_name="block", arm="right",
+                           frame_id={"$ref": "capture.frame_id"}),
+        })
+        policy = self.policy(station, graph, overhead=camera,
+                             reference_perception=ReferencePerception(skills, tools))
+        policy._control.clock = lambda: now
+        initial = {**feedback(station), "observed_at": now - .1}
+        bundle = overhead_bundle(policy._overhead_calibration, captured_at)
+        with (patch.object(camera, "read", return_value=bundle),
+              patch.object(DepthSnapshot, "age", return_value=.05)):
+            self.complete(policy, initial)
+        self.assertEqual(calls, ["dino", "vlm", "sam3", "projection", "obb"])
+        output = json.loads((policy._recordings / "gap-trace/node_data/locate/output.json").read_text())
+        self.assertEqual(output["arm"], "right")
+        self.assertEqual(output["captured_at"], captured_at)
+        top = policy._overhead_calibration["cameras"]["top"]
+        factory = top["depth_intrinsics"]
+        expected = np.asarray(top["T_base_camera"]["right"]) @ [
+            .6 * (319.5 - factory["ppx"]) / factory["fx"],
+            .6 * (184.5 - factory["ppy"]) / factory["fy"],
+            .6, 1,
+        ]
+        np.testing.assert_allclose(list(output["obb"]["center"].values()), expected[:3], atol=1e-7)
+        self.assertEqual(self.sent, [])
+
+    def test_reference_perception_failure_or_lost_lease_cannot_trigger_fallback_motion(self):
+        station = "yam-1"
+        now = 1788600000.2
+        graph = recovery_workflow("capture_overhead_rgbd")
+        sense = graph["subgraphs"]["sense"]
+        sense["nodes"]["locate"] = tool("locate_overhead_object", arm="left", object_name="block",
+                                       frame_id={"$ref": "read.frame_id"})
+        sense["edges"] = [["START", "read"], ["read", "locate"], ["locate", "measured"], ["measured", "END"]]
+        for deny in (False, True):
+            with self.subTest(deny=deny):
+                camera = ApiDepth("https://offline.invalid", robot_id=station, clock=lambda: now)
+                reference = Mock(spec=ReferencePerception)
+                policy = self.policy(station, graph, overhead=camera, reference_perception=reference)
+                policy._control.clock = lambda: now
+                state = {**feedback(station), "observed_at": now - .1}
+                policy.refresh_observation = lambda: state.copy()
+
+                def locate(*_args):
+                    if deny:
+                        raise ReferencePerceptionUnavailable("Synthetic model tool denied")
+                    state["lease_id"] = "other"
+                    return {}
+
+                reference.locate.side_effect = locate
+                bundle = overhead_bundle(policy._overhead_calibration, now - .05)
+                expected = "model tool denied" if deny else "lease or command cursor"
+                with (patch.object(camera, "read", return_value=bundle),
+                      patch.object(DepthSnapshot, "age", return_value=.05),
+                      self.assertRaisesRegex(NodeExecutionError, expected)):
+                    self.dispatch(policy, state.copy())
+                reference.locate.assert_called_once()
+                self.assertEqual(policy.public_config()["graph_stage"], "graph_failed")
         self.assertEqual(self.sent, [])
 
     def test_overhead_stale_sample_and_motion_cannot_reuse_frame(self):

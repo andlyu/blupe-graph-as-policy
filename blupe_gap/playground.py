@@ -66,7 +66,7 @@ def _native_script() -> bytes:
 class GaPPlayground(HostedRunner):
     def __init__(self, *, workflow_path: Path, task: str, calibration_id: str,
                  underlying_models: dict, session_api: str, robot_id: str,
-                 state_root: Path, **kwargs):
+                 state_root: Path, reference_perception=None, **kwargs):
         parsed = urlsplit(session_api)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
                 or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
@@ -78,6 +78,7 @@ class GaPPlayground(HostedRunner):
         self.task_prompt = task.strip()
         self.calibration_id = calibration_id
         self.underlying_models = underlying_models.copy()
+        self.reference_perception = reference_perception
         state_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.replays = PublicCameraReplay(
             state_root / "replays", robot_id=robot_id, origin=PUBLIC_CAMERA_ORIGIN, model=APPROACH,
@@ -145,6 +146,7 @@ class GaPPlayground(HostedRunner):
                 workflow_path=self.workflow_path, recording_root=directory,
                 robot_id=self.robot_id, calibration_report=report, calibration_id=self.calibration_id,
                 underlying_models=self.underlying_models, overhead=depth,
+                reference_perception=self.reference_perception,
             )
         except (ValueError, RuntimeError, OSError, PipelineError) as exc:
             raise RequestError(503, "Graph-as-Policy needs a valid workflow and station calibration.") from exc

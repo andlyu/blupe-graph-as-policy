@@ -16,12 +16,13 @@ bash tools/dependencies.sh
 bash tools/run.sh -m unittest discover -s tests -v
 ```
 
-To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT` and `BLUPE_SOURCE_CHECKOUT` to checkouts holding the pinned commits. The export uses Git objects, so edits in either working tree have no effect. The bootstrap applies a small patch to the BluPe export so the GaP session client attempts actuator POSTs once. The upstream source and ordinary retry default stay available to other clients. The offline CI workflow repeats the same check from fresh exports. Run it again with the deployment's environment and resolved dependencies before enabling hardware.
+To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT`, `BLUPE_SOURCE_CHECKOUT`, and `SKILLS_SOURCE_CHECKOUT` to checkouts holding the pinned commits. The export uses Git objects, so edits in the working trees have no effect. The bootstrap applies a small patch to the BluPe export so the GaP session client attempts actuator POSTs once. The upstream source and ordinary retry default stay available to other clients. The offline CI workflow repeats the same check from fresh exports. Run it again with the deployment's environment and resolved dependencies before enabling hardware.
 
 | Dependency | Revision |
 | --- | --- |
 | [Graph-as-Policy](https://github.com/graph-robots/graph-as-policy/commit/e572392cce48475d1ca4ba0f564d306e437a69cc) | `e572392cce48475d1ca4ba0f564d306e437a69cc` |
 | [BluPe runner](https://github.com/andlyu/blupe-remote-bots/commit/5d8e056c47ea837a78dd8b9f6e05f08847b48e18) | `5d8e056c47ea837a78dd8b9f6e05f08847b48e18` |
+| [Open Robot Skills](https://github.com/graph-robots/open-robot-skills/commit/752dfbd96968d4d08379f8111765efbf6457800b) | `752dfbd96968d4d08379f8111765efbf6457800b` |
 
 ## Adapter tools
 
@@ -30,6 +31,7 @@ To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT` and
 | `yam.read_state` | Reads fresh, settled feedback for both arms. Returns positions in metres and rotation matrices in each arm's calibrated base frame, gripper fractions, and the matched cursor. |
 | `yam.capture_overhead_rgbd` | Reads the fixed overhead camera's calibrated, aligned RGB and optical depth pair. Returns an opaque frame ID, source timestamp in Unix seconds, calibration ID, and image dimensions in pixels. |
 | `yam.project_overhead_pixel` | Requires the current `frame_id`, integer pixel coordinates `u`, `v` measured from the upper left, and `arm` (`left` or `right`). Returns a measured surface point in the selected arm's base frame in metres, along with optical depth and patch quality. |
+| `yam.locate_overhead_object` | With the reference stack enabled, takes the current `frame_id`, `arm` and a named `object_name`. Returns an oriented 3D box in the selected arm's base frame, with metre-valued center and half-extents, a scalar-first quaternion and the capture timestamp. |
 | `yam.adjust_pose` | Requires `arm` (`left` or `right`), a 3-vector `delta_m` with norm no greater than 0.10 m, and a 3-vector `rotation_vector_rad` with norm no greater than 0.5 rad. The trajectory also has to satisfy the registered workspace, IK, joint pacing and predictive-contact checks. |
 | `yam.set_gripper` | Requires `arm` and `fraction` in [0, 1], with 0 closed and 1 open. Preserves all joints and the other gripper. |
 
@@ -48,6 +50,10 @@ bash tools/serve.sh --config /path/to/operator-config.json --port 8080 --read-on
 ```
 
 With `--read-only`, the page disables Run and the server rejects direct Run requests. Existing replay browsing remains available. Omit the flag when the deployment is ready to admit physical runs.
+
+For reference perception, use `--reference-skills /path/to/open-robot-skills` on the command-enabled GPU runner. Use the full clean checkout at the pin above, with the upstream Grounding DINO, VLM, SAM3 and geometry tool environments installed. Set `GAP_VLM_PROVIDER=vertex`, `GAP_VLM_MODEL=gemini-3.1-pro-preview` and `GAP_VLM_PROJECT_ID` for the supported project. Keep provider credentials in the runner environment. The per-tool model processes use the upstream serving protocol and receive no robot session or actuator interface.
+
+The reference tool uses the upstream `perceiving-objects` recipe with a single rectified overhead frame. It uses factory-aligned pinhole intrinsics and the calibrated camera-to-arm-base transform. For this shared runner it disables the upstream disk cache and process-wide static-container anchor so observations stay scoped to the current run. The operator-supplied graph can call the named tool through GaP's ordinary typed tool nodes.
 
 | Configuration field | Value |
 | --- | --- |

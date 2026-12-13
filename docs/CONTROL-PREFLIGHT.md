@@ -289,3 +289,24 @@ The runtime code and dependencies matched the public read-only release. The
 GaP, ER 2 and reverse proxy services were active afterward. The host check
 used synthetic inputs and a transport spy. Command-enabled deployment and
 the physical task and replay still await the remaining checklist evidence.
+
+## Reference perception bridge
+
+The runner exposes `yam.locate_overhead_object` when the pinned reference
+skill is configured. It loads the canonical `perceiving-objects` recipe from
+[Open Robot Skills](https://github.com/graph-robots/open-robot-skills/commit/752dfbd96968d4d08379f8111765efbf6457800b).
+The fixture exercised the recipe's DINO proposal, VLM crop comparison, SAM3
+segmentation, and calibrated depth projection on synthetic Robo-house overhead
+data. The three model replies and final box fitter were stubbed. The
+back-projection used the pinned reference geometry implementation and the
+result matched the right arm's calibrated frame. The graph received an
+oriented box and capture metadata.
+
+The runner checks stationary lease/cursor state before handing off the
+current frame and again before returning the result to the workflow. An
+offline fault fixture confirmed a tool failure or lease change aborts the
+graph's fallback before an actuator packet. The complete local suite
+passed all 31 tests in 9.246 s of test time. This verifies integration
+wiring. Live Vertex access, GPU-hosted bundle startup and checkpoint
+resolution, the agent-generated workflow, and physical task evidence are
+still pending.

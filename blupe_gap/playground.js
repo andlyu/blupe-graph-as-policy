@@ -65,6 +65,8 @@ window.yamApplication = {
       return 'Startup complete. Graph-as-Policy is evaluating the next workflow step.';
     if (state.status === 'running' && stage === 'capturing_observation')
       return 'Graph-as-Policy is reading a fresh overhead RGB-D frame.';
+    if (state.status === 'running' && stage === 'perceiving_object')
+      return 'Graph-as-Policy is locating the requested object in the overhead view.';
     if (state.status === 'running' && stage === 'waiting_for_motion')
       return 'Graph-as-Policy is waiting for the robot to finish the current movement.';
     if (state.status === 'running' && stage === 'local_validation')

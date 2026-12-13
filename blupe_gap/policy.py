@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from uuid import uuid4
 
 from gap_core.tools import ToolRegistry
+from gap_core.types import OrientedBoundingBox
 from remote_yam.api_depth import ApiDepth, depth_robot_stopped, require_depth_age
 from remote_yam.api_depth_set import ApiDepthSet
 from remote_yam.cameras import CameraUnavailable
@@ -22,6 +23,7 @@ from remote_yam.roboharness_control import InputRejected, RoboHarnessControl
 from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
+from .reference_perception import ReferencePerception, ReferencePerceptionUnavailable, reference_camera
 from .workflow import execute_workflow, prepare_workflow
 
 
@@ -50,6 +52,12 @@ class SurfacePoint(TypedDict):
     optical_z_m: float
     patch_spread_m: float
     valid_samples: int
+
+
+class LocatedObject(TypedDict):
+    obb: OrientedBoundingBox
+    captured_at: float
+    arm: str
 
 
 class RunEnded(RuntimeError):
@@ -90,7 +98,8 @@ class GraphAsPolicy(ProgramPacketBridge):
 
     def __init__(self, *, workflow_path: Path, recording_root: Path,
                  robot_id: str, calibration_report: dict, calibration_id: str,
-                 underlying_models: dict | None = None, overhead: ApiDepth | None = None):
+                 underlying_models: dict | None = None, overhead: ApiDepth | None = None,
+                 reference_perception: ReferencePerception | None = None):
         self._init_packet_bridge()
         self._stop = Event()
         self._finished = Event()
@@ -99,6 +108,7 @@ class GraphAsPolicy(ProgramPacketBridge):
         self._observation = None
         self._settled_observation = None
         self._overhead = overhead
+        self._reference_perception = reference_perception
         self._overhead_frame = None
         self._stage = "waiting_for_home"
         self._control = station_control(robot_id, calibration_report, calibration_id)
@@ -123,6 +133,12 @@ class GraphAsPolicy(ProgramPacketBridge):
             tools += (
                 (self.capture_overhead_rgbd, "Capture a fresh paired RGB-D frame after settled motion."),
                 (self.project_overhead_pixel, "Measure an overhead surface point in one YAM arm base."),
+            )
+        if reference_perception is not None:
+            if overhead is None:
+                raise ValueError("Reference perception needs the calibrated overhead RGB-D camera")
+            tools += (
+                (self.locate_overhead_object, "Locate a named object as a 3D box in one selected YAM arm base."),
             )
         for fn, summary in tools:
             self.registry.register_callable(f"yam.{fn.__name__}", fn, summary=summary)
@@ -256,6 +272,19 @@ class GraphAsPolicy(ProgramPacketBridge):
     def project_overhead_pixel(self, frame_id: str, u: int, v: int, arm: str) -> SurfacePoint:
         surface = self._overhead_snapshot(frame_id).measure(u, v, arm=arm)
         return {key: surface[key] for key in SurfacePoint.__annotations__}
+
+    def locate_overhead_object(self, frame_id: str, arm: str, object_name: str) -> LocatedObject:
+        snapshot = self._overhead_snapshot(frame_id)
+        camera = reference_camera(snapshot, arm)
+        self._report("perceiving_object", "Locating the requested object in calibrated overhead RGB-D.")
+        try:
+            obb = self._reference_perception.locate(camera, object_name)
+        except ReferencePerceptionUnavailable as exc:
+            self._check_cancelled()
+            raise RunEnded(str(exc)) from exc
+        self._require_stationary()
+        self._report("executing_workflow", "Reference perception returned a calibrated object box.")
+        return {"obb": obb, "arm": arm, "captured_at": snapshot.metadata["captured_at"]}
 
     def adjust_pose(self, arm: str, delta_m: list[float], rotation_vector_rad: list[float]) -> YAMState:
         return self._send({
