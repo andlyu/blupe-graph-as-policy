@@ -791,3 +791,23 @@ command, verified one synthetic SAM3 tool round trip through the real RPC
 client, rejected an unsupported SSH command and closed every session. A
 separate deployment check on the selected GPU host remains due. The public
 playground continues to report read-only mode.
+
+## Controller base spacing and task-point check
+
+On December 13, 2026, a direct read of the Robo-house controller
+`/api/calibration` returned `base_spacing_m: 0.62` and the selected
+model binding `93c4db966dca49dbb831a2215f4dfc5fb83bf82eabfe99b3035a027aa7fc9275`.
+The controller's `/api/status` identified station
+`robot-ba8413962083809c`. The public camera-to-arm report and the pinned
+BluPe workspace use the same 0.62 m. The user reported 0.60 m between
+the physical bases. A fresh center-to-center measurement can reconcile
+the 0.02 m difference. These reads verified the installed setting and
+made no controller changes.
+
+The [read-only task-point check](../README.md#supply-reviewed-pick-and-place-measurements)
+compares measured overhead RGB-D against two independent physical reference
+points in the selected arm frame. Synthetic tests used the pinned native
+BluPe decoder and exercised both passing points, an out-of-tolerance placement
+point, stale depth and a calibration mismatch. All 49 offline tests passed
+in 11.577 s, with 12.89 s command wall time. The physical references and
+task-point result remain pending.

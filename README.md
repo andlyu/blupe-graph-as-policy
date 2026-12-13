@@ -85,6 +85,25 @@ Use these fields in one JSON object. Measure geometry in the selected arm's cali
 | `minimum_lift_m`, `maximum_tracking_error_m`, `maximum_grasp_hand_distance_m` | Minimum measured lift, maximum difference between hand and block translation, and maximum separation of the hand and the grasped block in metres. |
 | `minimum_margin_m`, `minimum_placement_hand_distance_m` | Minimum clearance from the observed block envelope to the interior boundary and minimum distance from the hand after withdrawal, in metres. |
 
+To check the existing overhead calibration at the task, place visible
+reference marks near the grasp and placement. Measure each point
+independently in the selected arm's base frame. Record the corresponding
+integer `[u, v]` in the native overhead RGB-D image while the marks stay fixed.
+Choose the maximum error for each point based on the task's measured
+clearances. Pass a JSON file with `robot_id`, `calibration_id`, `arm`, and a
+`references` object keyed by `grasp` and `placement`. Each reference has a
+`pixel`, a three-coordinate `surveyed_base_m`, and `maximum_error_m`.
+
+```sh
+bash tools/run.sh -m blupe_gap.calibration_check /path/to/surveyed-references.json
+```
+
+The check reads one fresh overhead RGB-D frame. Its JSON receipt reports the
+measured point, the distance from the surveyed point and the tolerance result
+for both locations. It exits with status 1 if either reference misses the
+tolerance. Queue admission, motion, images on disk and model calls are outside
+this check. Verify the box geometry and clear arm path separately.
+
 Use the Vertex diagnostic to verify both configured model roles on an authorized project. It sends one short text request and one generated color image. Its receipts record the provider-reported model version and the result of each check. Pass `--gcloud` to use the configured Google CLI identity for the diagnostic, or use Application Default Credentials.
 
 ```sh
