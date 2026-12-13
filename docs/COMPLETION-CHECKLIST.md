@@ -512,13 +512,15 @@ before any completion claim.
 - Command-contract evidence (advertised primitives/arms, units/frames/ranges,
   actual packet generator/serializer/validator revisions, required CI/preflight
   command/result and endpoint/interior/invalid-input/zero-dispatch coverage):
-  See [offline preflight](CONTROL-PREFLIGHT.md).
+  See the [offline control coverage](CONTROL-PREFLIGHT.md) and the
+  [passing production-host preflight](CONTROL-PREFLIGHT.md#bounded-deployment-host-preflight).
 - Failure regressions (sanitized packet/starting state, dispatch classification,
   red-to-green proof, unchanged safety checks and deployed repair revision):
   The timeout regression in [offline preflight](CONTROL-PREFLIGHT.md) exercises
   the actual runner dispatch and HTTP serializer. The [terminal failure
   regressions](CONTROL-PREFLIGHT.md#terminal-failure-regressions) cover GaP call
-  limits, access denials and lost lease or cursor. Deployment is pending.
+  limits, access denials and lost lease or cursor. The read-only release
+  contains those fixes. Command-enabled verification remains pending.
 - Representative task acceptance (capability/task, approach/grasp/lift/transfer/
   release/withdrawal where applicable, fresh verified outcome, exclusions and
   current requirements reopened by later failures or changed control code):
@@ -597,7 +599,7 @@ before any completion claim.
   exception outcome if applicable (otherwise "none"):
 - Timed screen recording / matching physical run evidence and clock correlation:
 - Remaining gaps: Live provider and model validation, representative task workflow,
-  full preflight for the command-enabled deployment, deployed station predictive-safety evidence,
+  repeat release checks after any runtime or validator change, deployed station predictive-safety evidence,
   command-enabled UI and identity verification, confirmed station/task scope, physical execution
   and task outcome, matched run timing, recordings, and live and historical
   replay checks. The [read-only station evidence](CONTROL-PREFLIGHT.md#read-only-station-calibration-check)

@@ -264,3 +264,28 @@ terminated the full offline test process under memory pressure. The isolated
 preview uses the read-only launcher. Before enabling commands, the complete
 release preflight must pass in the deployment environment and the checklist's
 model, station and run prerequisites must be verified.
+
+## Bounded deployment-host preflight
+
+The control fixture previously registered a cleanup callback for every policy
+and retained their MuJoCo models until the test method ended. Each fixture
+now closes the preceding policy and collects its tool bindings before
+constructing the next. The same 29 tests ran both times. Local
+peak process resident memory fell from 1,281.2 MiB to 283.7 MiB. Both runs
+passed, with wall times of 8.003 s before and 9.363 s afterward.
+
+At 11:38 p.m. Pacific on December 12, 2026, all 29 checks passed on the
+deployment host at
+[b46dc80ad20f4a0c287680525bce578d6c4494bd](https://github.com/andlyu/blupe-graph-as-policy/commit/b46dc80ad20f4a0c287680525bce578d6c4494bd).
+The command was `bash tools/run.sh -m unittest discover -s tests -v` with the
+deployed Python 3.12 environment and both deployed source pins. It ran in a
+transient process with a 512 MiB memory limit. Peak process resident memory
+was 288,184 KiB. The test process reported 23.764 s, the measured command
+took 24.993 s, and it exited zero. The matching
+[GitHub CI job](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49082722208)
+also passed.
+
+The runtime code and dependencies matched the public read-only release. The
+GaP, ER 2 and reverse proxy services were active afterward. The host check
+used synthetic inputs and a transport spy. Command-enabled deployment and
+the physical task and replay still await the remaining checklist evidence.
