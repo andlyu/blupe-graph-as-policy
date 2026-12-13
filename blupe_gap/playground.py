@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import sqlite3
+import subprocess
 import time
 from functools import partial
 from pathlib import Path
@@ -16,7 +17,7 @@ from playground import HostedRunner, RequestError
 from remote_yam.api_depth import ApiDepth
 from remote_yam.controller_workspace import workspace_for_robot
 from remote_yam.integration_runs import IntegrationRuns
-from remote_yam.roboharness_replay import API as PUBLIC_CAMERA_ORIGIN, PublicCameraReplay
+from remote_yam.roboharness_replay import API as PUBLIC_CAMERA_ORIGIN
 
 from . import APPROACH, PROVIDER
 from .camera_run import camera_artifact, run_camera_graph
@@ -24,6 +25,7 @@ from .keyboard_rgbd import KeyboardNotFound
 from .marker_reach import inspect_marker_scene
 from .marker_rgbd import MARKER_NAMES, MARKER_RGBD, MarkerNotFound
 from .policy import GraphAsPolicy, station_control
+from .replay import GaPCameraReplay
 from .task_setup import TaskSetup, validate_task_setup
 from .transport import GaPSessionAPI
 from .workflow import UNBOUND_SETUP
@@ -84,7 +86,7 @@ def _native_script() -> bytes:
          b"    payload.browser_run_submitted_at = browserRunSubmittedAt;\n"
          b"    const state = await api('/api/run', payload);"),
         ("message('Reviewing your prompt…');".encode(),
-         b"message('Checking the workflow and station calibration before queue entry.');"),
+         b"message('Checking replay recording, the workflow and station calibration before queue entry.');"),
         ("submitting = true; buttons(); message(['codex', 'claude'].includes(payload.provider) "
          "? 'Checking your subscription connection…' : 'Joining the robot queue…');".encode(),
          b"submitting = true; buttons();"),
@@ -151,7 +153,7 @@ class GaPPlayground(HostedRunner):
                 "method": MARKER_RGBD, "input": "paired overhead RGB-D", "processor": "CPU", "model": None,
             }
         state_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.replays = PublicCameraReplay(
+        self.replays = GaPCameraReplay(
             state_root / "replays", robot_id=robot_id, origin=PUBLIC_CAMERA_ORIGIN, model=APPROACH,
             capture_preparation=True,
         )
@@ -184,6 +186,7 @@ class GaPPlayground(HostedRunner):
             b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker,
         ).replace(
             status, status + b'<div id="gapCameraStatus" role="status" aria-live="polite" hidden></div>'
+            b'<div id="gapRecorderStatus" role="status" aria-live="polite" hidden></div>'
             b'<div id="gapScene" hidden>'
             b'<button type="button" id="gapCheckScene">Check pen and keyboard</button>'
             b'<span id="gapSceneResult" role="status" aria-live="polite" aria-atomic="true">'
@@ -275,6 +278,12 @@ class GaPPlayground(HostedRunner):
     def make_provider(self, model, directory):
         if model != APPROACH:
             raise RequestError(400, "Choose Graph-as-Policy")
+        try:
+            self.replays.check_recording()
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            logger.warning("Recorder check failed (%s)", type(exc).__name__)
+            raise RequestError(503, "Replay recording is unavailable. Check storage and the FFmpeg H.264 "
+                                    "encoder before joining the queue.") from None
         depth = ApiDepth(PUBLIC_CAMERA_ORIGIN, robot_id=self.robot_id)
         try:
             report = json.loads(depth.read("/calibration", 256_000))

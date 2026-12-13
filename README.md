@@ -215,7 +215,17 @@ The launcher uses the native BluPe queue, live viewer, Run, Stop and replay cont
 
 For the Robo-house Observer tile, use the [Observer reverse proxy configuration](deploy/robohouse-observer.Caddyfile) on the BluPe video host. Put the pinned BluPe `codex-runner/config/robohouse-observer-viewer.json` at `/var/www/blupe-graph-as-policy/robohouse-observer-viewer.json`. The viewer uses that layout to crop the Observer tile from the public Robo-house HLS stream.
 
+Before queue entry, the command-enabled website writes and encodes a disposable
+test image with the BluPe recorder in the configured replay directory. This
+checks the storage limit, write access and FFmpeg H.264 output. It reads no
+camera and creates no run record. A failed check leaves the robot queue untouched.
+
 The overhead replay starts after BluPe admits the run and can include the Home preparation period. It retains camera-source timestamps for comparison with the run timing panel.
+The run panel reports recording, encoding, playback availability and failures.
+Clips with missing frames are marked partial. Recovery cannot publish a
+gap-only clip as a camera replay. With FFmpeg installed, the offline suite
+also encodes and decodes generated color frames through the browser video
+routes, including interrupted capture recovery. These tests use no robot footage.
 
 ```sh
 bash tools/serve.sh --config /path/to/operator-config.json --port 8080 --read-only

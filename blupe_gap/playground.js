@@ -89,6 +89,20 @@ window.yamApplication = {
     const list = $('gapRunTimingItems');
     const interactions = state.interactions?.events || [];
     const events = state.run_summary?.events || [];
+    const recorder = $('gapRecorderStatus');
+    const replay = state.attempt_id && !this.cameraRun && [...interactions].reverse().find(event =>
+      ['replay_capture', 'replay_encoding', 'replay_ready', 'replay_failed'].includes(event.kind) &&
+      (!event.details?.episode_id || event.details.episode_id === state.episode_id));
+    let recording = '';
+    if (replay?.kind === 'replay_capture') recording = 'Recording the overhead camera for replay.';
+    if (replay?.kind === 'replay_encoding') recording = 'Capture finished. Preparing the video for playback.';
+    if (replay?.kind === 'replay_ready') recording = replay.details?.partial
+      ? 'Replay ready with gaps in camera coverage. Open past runs to review it.'
+      : 'Replay ready. Open past runs to review it.';
+    if (replay?.kind === 'replay_failed') recording =
+      'Recording or playback preparation failed. Check the camera and recorder, then look in past runs for a recovered clip.';
+    if (recorder.textContent !== recording) recorder.textContent = recording;
+    recorder.hidden = !recording;
     const launch = interactions.find(event => event.kind === 'gap_run_submission')?.details;
     const home = interactions.find(event => event.kind === 'gap_progress' &&
       event.details?.stage === 'home_feedback_confirmed')?.details;
@@ -128,7 +142,7 @@ window.yamApplication = {
     if (state.status === 'running' && stage === 'local_validation')
       return 'The runner rejected a command before submission.';
     if (stage === 'graph_complete' && !state.error)
-      return 'Graph execution finished. Replay is available from run history when processing finishes.';
+      return 'Graph execution finished.';
     return '';
   },
 };

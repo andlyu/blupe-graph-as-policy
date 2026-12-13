@@ -1,6 +1,6 @@
 """Exercise the native playground routes without a robot or provider connection."""
 
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, ExitStack, redirect_stderr
 import hashlib
 import io
 from itertools import product
@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import shutil
 import sqlite3
+import subprocess
 from tempfile import TemporaryDirectory
 import time
 import unittest
@@ -16,8 +17,11 @@ from unittest.mock import Mock, patch
 from gap.skills import SkillsRegistry
 from gap_core.tools import ToolRegistry
 import numpy as np
+from PIL import Image
+from remote_yam.cameras import CameraFrame
 from remote_yam.controller_workspace import workspace_for_robot
 from remote_yam.providers import PolicyComplete
+from remote_yam.roboharness_replay import MAX_STORAGE_BYTES, StreamingCameraEncoder
 from remote_yam.submission_log import LoggedEvents
 
 from blupe_gap import APPROACH, PROVIDER
@@ -106,6 +110,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertLess(html.index(b"/static/graph-as-policy.js"), html.index(b"/static/hosted.js"))
         self.assertIn(b'id="pastRunsCloudView" hidden disabled', html)
         self.assertIn(b'id="gapRunTiming" hidden open', html)
+        self.assertIn(b'id="gapRecorderStatus" role="status"', html)
         self.assertIn(b'href="https://github.com/andlyu/blupe-graph-as-policy"', html)
         status, _, js = await self.request("GET", "/static/hosted.js")
         self.assertEqual(status, 200)
@@ -115,6 +120,8 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         status, _, integration = await self.request("GET", "/static/graph-as-policy.js")
         self.assertEqual(status, 200)
         self.assertIn(b"Waiting for robot admission", integration)
+        self.assertIn(b"Replay ready with gaps", integration)
+        self.assertIn(b"Recording or playback preparation failed", integration)
         self.assertIn(b"$('email').required = true", integration)
         session = await self.connect()
         self.assertEqual(list(session["configured_providers"]), [PROVIDER])
@@ -154,6 +161,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         browser_submitted_at = time.time() - .15
         queue_calls = []
         with (patch.object(self.app.replays, "ready", return_value=True),
+              patch.object(self.app.replays, "check_recording"),
               patch.object(self.app.replays, "start") as recorder,
               patch("blupe_gap.playground.ApiDepth.read", return_value=self.calibration),
               patch.object(visitor.controller, "join_and_run",
@@ -192,6 +200,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         mismatched = json.loads(self.calibration)
         mismatched["calibration_id"] = "wrong-calibration"
         with (patch.object(self.app.replays, "ready", return_value=True),
+              patch.object(self.app.replays, "check_recording"),
               patch.object(self.app.replays, "start") as recorder,
               patch("blupe_gap.playground.ApiDepth.read", return_value=json.dumps(mismatched)) as read,
               patch.object(visitor.controller, "join_and_run") as admission):
@@ -223,6 +232,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         await self.connect()
         visitor = next(iter(self.app.visitors.values()))
         with (patch.object(self.app.replays, "ready", return_value=True),
+              patch.object(self.app.replays, "check_recording"),
               patch.object(self.app.replays, "start") as recorder,
               patch("blupe_gap.playground.ApiDepth.read", return_value=self.calibration),
               patch.object(visitor.controller, "join_and_run") as admission):
@@ -256,6 +266,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         controller = visitor.controller
         observed = feedback("yam-1")
         with (patch.object(self.app.replays, "ready", return_value=True),
+              patch.object(self.app.replays, "check_recording"),
               patch.object(self.app.replays, "start"),
               patch("blupe_gap.playground.ApiDepth.read", return_value=self.calibration),
               patch.object(controller, "join_and_run") as admit):
@@ -278,6 +289,135 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
             ).fetchall()
         retained = [(session_id, submission_id, json.loads(details)) for session_id, submission_id, details in retained]
         self.assertEqual(retained, [("sess_offline", controller._session_api.submission_id, receipt)])
+        self.wire.assert_not_called()
+
+    async def test_known_recorder_failure_prevents_admission(self):
+        await self.connect()
+        visitor = next(iter(self.app.visitors.values()))
+        for cause in ("quota", "unwritable", "encoder"):
+            with self.subTest(cause=cause), TemporaryDirectory() as root:
+                visitor.last_launch = 0.  # Exercise each failure independently of the launch cooldown.
+                destination = Path(root) / "replays"
+                if cause == "unwritable":
+                    destination.write_text("occupied")
+                size = MAX_STORAGE_BYTES if cause == "quota" else 0
+                with (patch.object(self.app.replays, "root", destination),
+                      patch.object(self.app.replays, "ready", return_value=True),
+                      patch.object(self.app.replays, "_storage_size", return_value=size),
+                      patch.object(StreamingCameraEncoder, "__init__", side_effect=OSError("private diagnostic")),
+                      patch("blupe_gap.playground.ApiDepth.read", return_value=self.calibration) as read,
+                      patch.object(self.app.replays, "start") as record,
+                      patch.object(visitor.controller, "join_and_run") as admission):
+                    status, _, result = await self.request("POST", "/api/run", payload=self.payload())
+                    self.assertEqual(status, 503, result)
+                    self.assertIn(b"Replay recording is unavailable", result)
+                    self.assertNotIn(b"private diagnostic", result)
+                    record.assert_not_called()
+                    admission.assert_not_called()
+                    read.assert_not_called()
+                if destination.is_dir():
+                    self.assertFalse(list(destination.iterdir()))
+        self.wire.assert_not_called()
+
+    def test_recovery_rejects_stale_or_absent_capture_time_before_encoding(self):
+        for captured in (None, True, "999", float("nan"), 1001., 997.99):
+            with self.subTest(captured=captured), self.assertRaisesRegex(ValueError, "fresh camera timestamp"):
+                self.app.replays.publish(self.root, "ep_fixture", [
+                    {"actual_image": True, "received_at": 1000., "source_captured_at": captured},
+                ], partial=False, started_at=1000., ended_at=1001.)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "Needs the physical deployment recorder")
+    async def test_no_camera_images_must_not_be_recovered_as_a_replay(self):
+        recorder = self.app.replays
+        episode = "ep_offline_missing_images"
+        self.app.run_names.remember(episode, "Synthetic test runner")
+        self.app.run_names.remember_metadata(
+            episode, "yam-1", TASK, time.time(), {"model": APPROACH, "provider": PROVIDER},
+        )
+        self.app.past_runs.archive.page = lambda **kwargs: {"runs": [], "stale": False}
+        clock = [1000.]
+        controller = Mock()
+        controller.status.side_effect = lambda: {
+            "episode_id": episode, "attempt_id": "test",
+            "status": "running" if clock[0] < 1002 else "stopped",
+        }
+        with patch.object(recorder.source, "fetch", side_effect=OSError("no camera")) as fetch:
+            recorder.follow(controller, "test", clock=lambda: clock[0],
+                            sleep=lambda dt: clock.__setitem__(0, clock[0] + dt))
+        self.assertGreater(fetch.call_count, 1)
+        self.assertFalse((recorder.root / (episode + ".json")).exists())
+        self.assertEqual(recorder.recover_pending(), [])
+        self.assertFalse((recorder.root / (episode + ".json")).exists())
+        status, _, body = await self.request("GET", "/api/past-runs?episode_id=" + episode)
+        self.assertEqual(status, 200)
+        row = json.loads(body)["runs"][0]
+        self.assertNotEqual(row["video_status"], "ready")
+        self.assertIsNone(row["video_url"])
+        self.wire.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "Needs the physical deployment recorder")
+    async def test_streamed_and_recovered_capture_decode_through_public_history(self):
+        recorder = self.app.replays
+        self.app.past_runs.archive.page = lambda **kwargs: {"runs": [], "stale": False}
+        recorder.check_recording()
+        self.assertEqual(list(recorder.root.iterdir()), [])
+        for recover in (False, True):
+            with self.subTest(recover=recover):
+                episode = "ep_fixture_recovery" if recover else "ep_fixture_streaming"
+                self.app.run_names.remember(episode, "Synthetic test runner")
+                self.app.run_names.remember_metadata(
+                    episode, "yam-1", TASK, time.time(), {"model": APPROACH, "provider": PROVIDER},
+                )
+                clock = [1000.]
+                controller = Mock()
+                controller.status.side_effect = lambda: {
+                    "episode_id": episode, "attempt_id": "test",
+                    "status": "running" if clock[0] < 1002 else "stopped",
+                }
+
+                def capture(*_):
+                    if clock[0] == 1000.5:
+                        raise OSError("single dropped frame")
+                    image = io.BytesIO()
+                    color = "red" if clock[0] < 1001. else "blue"
+                    Image.new("RGB", (64, 48), color).save(image, "JPEG")
+                    return CameraFrame("top", image.getvalue(), clock[0], source_captured_at=clock[0])
+
+                with patch.object(recorder.source, "fetch", side_effect=capture), ExitStack() as stack:
+                    if recover:
+                        stack.enter_context(patch.object(recorder, "publish", side_effect=OSError("interrupted")))
+                    recorder.follow(controller, "test", clock=lambda: clock[0],
+                                    sleep=lambda dt: clock.__setitem__(0, clock[0] + dt))
+                if recover:
+                    self.assertFalse((recorder.root / (episode + ".json")).exists())
+                    self.assertEqual(recorder.recover_pending(), [episode])
+                self.assertFalse(list(recorder.root.glob(".pending-*")))
+                meta = json.loads((recorder.root / (episode + ".json")).read_bytes())
+                self.assertEqual(meta["preview"]["encoder_mode"], "recovered_batch" if recover else "streaming")
+                self.assertTrue(meta["capture_partial"])
+                self.assertTrue(any(not f["actual_image"] for f in meta["frames"]))
+                for query in ("episode_id=" + episode, "model=Graph-as-Policy"):
+                    status, _, body = await self.request("GET", "/api/past-runs?" + query)
+                    self.assertEqual(status, 200)
+                    row = next(r for r in json.loads(body)["runs"] if r["episode_id"] == episode)
+                    self.assertTrue(row["capture_partial"])
+                    self.assertEqual(row["video_status"], "ready")
+                    self.assertEqual(row["model"], APPROACH)
+                    self.assertEqual(row["runner_name"], "Synthetic test runner")
+                status, _, clip = await self.request("GET", row["video_url"])
+                self.assertEqual(status, 200)
+                self.assertEqual(hashlib.sha256(clip).hexdigest(), meta["preview"]["sha256"])
+                status, _, part = await self.request("GET", row["video_url"], headers=[(b"range", b"bytes=512-1023")])
+                self.assertEqual(status, 206)
+                self.assertEqual(part, clip[512:1024])
+                pixels = subprocess.run(
+                    ["ffmpeg", "-v", "error", "-i", "pipe:0", "-vf", "crop=2:2:320:240,scale=1:1",
+                     "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+                    input=clip, capture_output=True, timeout=10, check=True,
+                ).stdout
+                self.assertGreaterEqual(len(pixels), 12)
+                self.assertGreater(pixels[0], 200)
+                self.assertGreater(pixels[-1], 200)
         self.wire.assert_not_called()
 
     async def test_replay_readiness_stops_launch_before_session_creation(self):

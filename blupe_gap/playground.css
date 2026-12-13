@@ -32,10 +32,12 @@
 #runForm[data-camera-run="true"] #composerSend > span { display: none; }
 #runForm[data-camera-run="true"] #composerSend::after { content: attr(aria-label); }
 #runForm[data-camera-run="true"] #composerSend[data-running="true"] { background: #536889; }
+#gapRecorderStatus:not([hidden]),
 #gapCameraStatus:not([hidden]) {
   margin: 7px 0 2px;
   color: #153968;
   font: 500 13px/1.45 system-ui, sans-serif;
 }
+.meetingConsole .meetingPromptDock #gapRecorderStatus,
 .meetingConsole .meetingPromptDock #gapCameraStatus { color: #e4efff; }
 #gapCameraStatus a { color: inherit; text-decoration: underline; }
