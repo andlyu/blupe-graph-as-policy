@@ -229,3 +229,18 @@ external networking blocked. The browser showed the source link and disabled
 Run. Its direct Run request with a valid local session token returned HTTP 503
 with the read-only explanation. The local browser command took 0.887 s. No
 public origin, backend, camera, or robot was used in this check.
+
+## Deployment-host camera fixture
+
+The first preflight on the intended deployment host at revision `c4f164e`
+ran 29 checks in 340.988 s. The positive paired-depth fixture failed with
+`NoDepthImage` because its synthetic bundle aged past two seconds during
+encoding and decode. Other checks passed. The affected fixture now controls
+the source, feedback and retry clocks while still using the pinned native
+bundle decoder and actual calibration projection. The negative stale-frame
+case still exercises the two-second limit. Live timing and freshness code
+remain in place.
+
+After the fixture change, the full local suite passed 29 checks in 7.515 s
+of test time. This was an offline verification with synthetic images and a
+transport spy.

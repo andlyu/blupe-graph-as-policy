@@ -481,26 +481,30 @@ before any completion claim.
 - Paper / method (link and version): [Graph-as-Policy](https://arxiv.org/abs/2607.05369), [upstream executor and v3 workflow parser](https://github.com/graph-robots/graph-as-policy/tree/e572392cce48475d1ca4ba0f564d306e437a69cc).
 - Model-choice evidence (question/response or prior explicit choice/delegation,
   reference, per-role preferences and constraints; or no-model explanation):
-  Asked in the integration chat before model-dependent work for graph-generation
-  and perception choices. A hand-authored baseline using BluPe perception was
-  offered as an option. On December 12, 2026, reviewed the pinned generator's
-  preview default and offered the currently listed
-  [Vertex AI Gemini 3.1 Flash-Lite model ID](https://docs.cloud.google.com/gemini/platform/models/gemini/3-1-flash-lite)
-  as one generation option. For perception, offered the
-  [GaP quickstart stack](https://github.com/graph-robots/graph-as-policy/blob/main/examples/libero_quickstart/README.md)
-  of Grounding DINO, SAM3 and a hosted vision model, or an explicit BluPe
-  perception baseline. The upstream stack requires compatible GPU compute and
-  the selected hosted service requires provider access. Selection is pending.
+  On December 12, 2026, the researcher selected Gemini 3.1 Flash-Lite for
+  graph generation, GaP's reference perception stack, and an agent-generated
+  graph from reusable skills. The researcher selected the Robo-house YAM arms.
+  The proposed evaluation task is moving a block into a box. The station setup
+  and permitted motion scope still need to be checked for the physical run.
 - Selected model configuration (roles, providers, exact model IDs/versions or
   checkpoint revisions, inference settings, editable configuration location and
   original-paper baseline versus replacement/comparison variants):
+  The proposed generator uses Vertex AI `gemini-3.1-flash-lite` for the
+  coordinator and subgraph agent with the reference skill registry
+  `752dfbd96968d4d08379f8111765efbf6457800b`. The selected reference
+  perception pipeline uses Grounding DINO, SAM3 and a hosted vision model.
+  The coordinating preflight checked `gemini-3.1-pro-preview` as the reference
+  vision model configuration. Checkpoint resolution and runtime settings
+  still need live verification.
 - Model verification and run provenance (current availability/capability and
   compatibility checks, official sources/check date, run references, requested
   versus actually resolved identifiers, unresolved aliases and website evidence):
-  Google's catalog lists `gemini-3.1-flash-lite` for structured output and
-  function calling, both relevant to the pinned GaP generator. This was a
-  documentation check. Provider/account availability, actual resolved model
-  identifiers, checkpoint revisions and task performance are pending.
+  On December 12, 2026, the coordinating preflight loaded the upstream
+  generation configuration and received HTTP 403 `SERVICE_DISABLED` for
+  the selected Vertex AI configuration. Live graph generation remains pending
+  a Vertex-enabled project with account access. Robo-house's GPU was
+  measured at 6 GiB, below the reference quickstart's approximately 10 GB.
+  The resolved perception environment and task performance remain unverified.
 - Final verification (reviewer/date, tested website URL and deployed revision,
   physical run reference):
 - Final checklist review (evidence for every item, replay links/timings, unmet
@@ -595,7 +599,7 @@ before any completion claim.
   / `B_home`, queue/GPU overlap `O_run`, excluded union, adjusted calculations and
   exception outcome if applicable (otherwise "none"):
 - Timed screen recording / matching physical run evidence and clock correlation:
-- Remaining gaps: Model selection and validation, representative task workflow,
+- Remaining gaps: Live provider and model validation, representative task workflow,
   deployed CI/release and station predictive-safety evidence, live playground
   and identity verification, a confirmed station/task scope, physical execution
   and task outcome, matched run timing, recordings, and live and historical

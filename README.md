@@ -56,4 +56,4 @@ With `--read-only`, the page disables Run and the server rejects direct Run requ
 | `state_root` | A persistent, private directory for metadata and captured replay files. The browser sees public replay results through the native routes. |
 | `underlying_models` | Public provenance for graph generation and perception. Include selected and resolved model or checkpoint identifiers and relevant inference settings. Keep credentials out of this object. |
 
-Paths can be relative to the operator configuration file. Verify the preflight and station requirements in the [integration checklist](docs/COMPLETION-CHECKLIST.md) before allowing a physical launch. GaP generation and perception are pending model selection. The representative task workflow and live deployment are also pending.
+Paths can be relative to the operator configuration file. Verify the preflight and station requirements in the [integration checklist](docs/COMPLETION-CHECKLIST.md) before allowing a physical launch. The Robo-house evaluation uses Gemini 3.1 Flash-Lite graph generation and GaP's reference perception stack. Live model access, the generated workflow and physical verification are pending.

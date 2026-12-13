@@ -265,11 +265,15 @@ class ControlContract(unittest.TestCase):
 
     def test_overhead_native_bundle_and_projection_use_correlated_state(self):
         station = "yam-1"
-        camera = ApiDepth("https://offline.invalid", robot_id=station)
+        home_at = 1788600000.0
+        captured_at = home_at + .05
+        now = captured_at + .05
+        camera = ApiDepth("https://offline.invalid", robot_id=station, clock=lambda: now)
         graph = workflow({"capture": tool("capture_overhead_rgbd"),
                           "left": project(), "right": project("right")})
         policy = self.policy(station, graph, overhead=camera)
-        initial = feedback(station)
+        policy._control.clock = lambda: now
+        initial = {**feedback(station), "observed_at": home_at}
         report = policy._overhead_calibration
         requests = []
 
@@ -277,18 +281,23 @@ class ControlContract(unittest.TestCase):
             requests.append(suffix)
             # The first color image predates Home even though the nominal
             # pair timestamp is newer. Only the next whole pair may be used.
-            times = ({"color_captured_at": initial["observed_at"] - .01}
+            times = ({"color_captured_at": home_at - .01}
                      if len(requests) == 1 else {})
-            return overhead_bundle(report, time.time(), **times)
+            return overhead_bundle(report, captured_at, **times)
 
         events = []
-        policy.refresh_observation = lambda: {**initial, "observed_at": time.time()}
+        policy.refresh_observation = lambda: {**initial, "observed_at": now}
         policy.interaction_sink = lambda kind, message, **fields: events.append(fields)
-        with patch.object(camera, "read", side_effect=read):
+        # Control the synthetic clock rather than counting time spent encoding
+        # fixtures or waiting for a CPU on the deployment host.
+        with (patch.object(camera, "read", side_effect=read),
+              patch.object(DepthSnapshot, "age", lambda frame: now - frame.metadata["captured_at"]),
+              patch("blupe_gap.policy.monotonic", side_effect=[123.0, 123.05, 125.5])):
             self.complete(policy, initial)
         self.assertEqual(requests, ["/cameras/top.rgbd-native.zip"] * 2)
         captured = next(event for event in events if "frame_id" in event)
-        self.assertGreater(captured["captured_at"], initial["observed_at"])
+        self.assertEqual(captured["captured_at"], captured_at)
+        self.assertGreater(captured["captured_at"], home_at)
         self.assertEqual((captured["width"], captured["height"]), (640, 360))
         trace = policy._recordings / "gap-trace"
         for arm in ARMS:
