@@ -640,7 +640,7 @@ before any completion claim.
   failure displayed the failed capture step and a recovery instruction.
 - Website URL:
   [Public Robo-house playground, camera-only Run](https://graph-as-policy.54.209.185.15.sslip.io/).
-- Deployment startup evidence: The [simulation review release](CONTROL-PREFLIGHT.md#public-simulation-review-release)
+- Deployment startup evidence: The [raised-fixture review release](CONTROL-PREFLIGHT.md#public-raised-fixture-review)
   verifies the current camera-only deployment. The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
   the server-side Run rejection. The [earlier pitch deployment](CONTROL-PREFLIGHT.md#bounded-pitch-for-lower-markers)
@@ -649,7 +649,7 @@ before any completion claim.
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [cfc18c99a406b7c1168a3fae073460e3737e306b](https://github.com/andlyu/blupe-graph-as-policy/commit/cfc18c99a406b7c1168a3fae073460e3737e306b).
+  [2acc92bd676aaeb3c373acafffa88ff34117f641](https://github.com/andlyu/blupe-graph-as-policy/commit/2acc92bd676aaeb3c373acafffa88ff34117f641).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
@@ -746,6 +746,11 @@ before any completion claim.
   and [−16.68° rollout](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/angled).
   Both rendered in a logged-out browser with all eight stage frames and
   the [public numeric evidence](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/results.json).
+  The review now opens on the 35 mm fixture and also shows its
+  [0° rollout](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/raised-nominal),
+  [−16.68° rollout](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/raised-angled)
+  and [staging evidence](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/staging-evidence.json).
+  A logged-out browser verified all four pages and their 16 frames.
   Association with a completed physical run remains pending.
 - Per-run timing verification (tester/date, browser/session/network and robot
   readiness; evidence for every run in the timing table above):

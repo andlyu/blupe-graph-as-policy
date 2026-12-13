@@ -1591,3 +1591,22 @@ That model required collision checking and approved 165 packets across
 digests match the archived station profile. The guard implementation is
 the archived Kinex snapshot. Active guard binding and physical fixture
 clearances remain separate live checks.
+
+## Public raised-fixture review
+
+On December 13, 2026 at 23:00 UTC, the camera-only playground moved to
+[2acc92bd](https://github.com/andlyu/blupe-graph-as-policy/commit/2acc92bd676aaeb3c373acafffa88ff34117f641).
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49175694598)
+and the host's isolated preflight both passed all 76 tests. The host suite
+took 68.622 s.
+
+The [public review](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard)
+opens on the nominal 35 mm run. All four views rendered in a logged-out
+browser. Their 16 stage frames and both machine-readable results
+matched the staged source bytes. The 25 mm review links still work.
+
+The camera-only scene check initially returned HTTP 503. The service log
+recorded `NoDepthImage`. One retry returned a fresh overhead estimate at
+23:00:50 UTC. It put the marker at 8.89 mm above the arm base, 8.70 mm
+below the 17.59 mm nominal pitch floor, with experimental calibration.
+The browser and camera checks used zero queue entries or physical motion.
