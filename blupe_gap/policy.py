@@ -7,6 +7,7 @@ from queue import Empty
 from threading import Event, Thread
 from time import monotonic
 from typing import TypedDict
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from gap_core.tools import ToolRegistry
@@ -18,6 +19,7 @@ from remote_yam.mujoco_ik import ROBOT_SHA256
 from remote_yam.program_packet_bridge import ProgramPacketBridge
 from remote_yam.providers import PolicyComplete
 from remote_yam.roboharness_control import InputRejected, RoboHarnessControl
+from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
 from .workflow import execute_workflow, prepare_workflow
@@ -48,6 +50,12 @@ class SurfacePoint(TypedDict):
     optical_z_m: float
     patch_spread_m: float
     valid_samples: int
+
+
+class RunEnded(RuntimeError):
+    # GaP preserves terminal exceptions through its tool wrapper and skips
+    # subgraph recovery when the run is no longer authorized or available.
+    terminal = True
 
 
 def station_control(robot_id: str, report: dict, expected_calibration_id: str):
@@ -148,9 +156,12 @@ class GraphAsPolicy(ProgramPacketBridge):
         }
 
     def _check_cancelled(self):
-        super()._check_cancelled()
+        try:
+            super()._check_cancelled()
+        except RuntimeError as exc:
+            raise RunEnded(str(exc)) from exc
         if self._stop.is_set():
-            raise RuntimeError("Graph-as-Policy stopped")
+            raise RunEnded("Graph-as-Policy stopped")
 
     def request_stop(self):
         self._stop.set()
@@ -165,9 +176,18 @@ class GraphAsPolicy(ProgramPacketBridge):
         self._check_cancelled()
         if self._observation is None:
             raise RuntimeError("Wait for admitted, settled YAM feedback")
-        fresh = self.refresh_observation() if self.refresh_observation else self._observation
+        try:
+            fresh = self.refresh_observation() if self.refresh_observation else self._observation
+        except SessionAPIError as exc:
+            if exc.status in (401, 403):
+                raise RunEnded(str(exc)) from exc
+            raise
+        except RuntimeError as exc:
+            # The native refresh callback raises when the live session,
+            # readiness or cursor no longer matches the active run.
+            raise RunEnded(str(exc)) from exc
         if self._lease(fresh) != self._identity or fresh.get("step_id") != self._observation["step_id"]:
-            raise RuntimeError("YAM feedback changed lease or command cursor")
+            raise RunEnded("YAM feedback changed lease or command cursor")
         self._control.observe(fresh)
         self._observation = deepcopy(fresh)
         return self._observation
@@ -190,10 +210,17 @@ class GraphAsPolicy(ProgramPacketBridge):
         self._report("capturing_observation", "Reading fresh overhead RGB-D.")
         deadline = monotonic() + 2
         while True:
-            snapshot = self._overhead.capture(
-                report=self._overhead_calibration,
-                cancelled=lambda: self._stop.is_set() or self.cancelled(),
-            )
+            try:
+                snapshot = self._overhead.capture(
+                    report=self._overhead_calibration,
+                    cancelled=lambda: self._stop.is_set() or self.cancelled(),
+                )
+            except RuntimeError as exc:
+                self._check_cancelled()
+                cause = exc.__cause__
+                if isinstance(cause, HTTPError) and cause.code in (401, 403):
+                    raise RunEnded(f"Overhead RGB-D access denied (HTTP {cause.code})") from exc
+                raise
             self._require_stationary()
             try:
                 ApiDepthSet.require_post_settle({"top": snapshot}, self._settled_observation)
@@ -310,6 +337,8 @@ class GraphAsPolicy(ProgramPacketBridge):
                     continue
                 if self._worker_error is not None:
                     raise self._worker_error
+                if self._stage != "graph_complete":
+                    raise RuntimeError("Graph-as-Policy worker ended without a success result")
                 raise PolicyComplete("Graph-as-Policy workflow finished") from None
             self._check_cancelled()
             if not points or points[0]["step_id"] != first_step_id:
@@ -329,4 +358,4 @@ class GraphAsPolicy(ProgramPacketBridge):
 
     def trajectory_failed(self, code, message, *_args, **_kwargs):
         self._failure = f"YAM trajectory failed ({code}): {message}"
-        raise RuntimeError(self._failure)
+        raise RunEnded(self._failure)

@@ -5,7 +5,7 @@ from pathlib import Path
 from gap.runtime.executor import WorkflowExecutor
 from gap.runtime.validate import validate_workflow
 from gap.runtime.workflow import load_workflow
-from gap_core.errors import GraphValidationError
+from gap_core.errors import GraphValidationError, GuardLimitExceeded, PipelineError
 from gap_core.tools import ToolRegistry
 
 
@@ -46,5 +46,11 @@ def execute_workflow(workflow, registry: ToolRegistry, trace_dir: Path):
     )
     try:
         executor.execute()
+        if executor.exit_status != "success":
+            raise PipelineError("Graph-as-Policy ended without a success result")
+    except GuardLimitExceeded as exc:
+        # GaP raises this as a BaseException to bypass graph recovery. The
+        # worker must return an ordinary policy failure to RunnerController.
+        raise RuntimeError(str(exc)) from exc
     finally:
         executor.close()

@@ -512,7 +512,9 @@ before any completion claim.
 - Failure regressions (sanitized packet/starting state, dispatch classification,
   red-to-green proof, unchanged safety checks and deployed repair revision):
   The timeout regression in [offline preflight](CONTROL-PREFLIGHT.md) exercises
-  the actual runner dispatch and HTTP serializer. Deployment is pending.
+  the actual runner dispatch and HTTP serializer. The [terminal failure
+  regressions](CONTROL-PREFLIGHT.md#terminal-failure-regressions) cover GaP call
+  limits, access denials and lost lease or cursor. Deployment is pending.
 - Representative task acceptance (capability/task, approach/grasp/lift/transfer/
   release/withdrawal where applicable, fresh verified outcome, exclusions and
   current requirements reopened by later failures or changed control code):

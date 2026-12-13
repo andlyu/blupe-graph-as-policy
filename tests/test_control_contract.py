@@ -7,7 +7,8 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -75,6 +76,27 @@ def overhead_bundle(report, captured_at, **metadata_changes):
 def project(arm="left", *, u=320, v=185):
     return tool("project_overhead_pixel", frame_id={"$ref": "capture.frame_id"},
                 u=u, v=v, arm=arm)
+
+
+def recovery_workflow(observe):
+    return {
+        "version": 3,
+        "nodes": {
+            "observe": {"type": "subgraph", "ref": "sense"},
+            "fallback": tool("set_gripper", arm="left", fraction=.5),
+            "done": {"type": "end", "status": "success"},
+        },
+        "edges": [["START", "observe"], ["fallback", "done"]],
+        "conditional_edges": {"observe": {"router_field": "_exit",
+                                         "mapping": {"measured": "done", "unavailable": "fallback"}}},
+        "subgraphs": {"sense": {
+            "skill": "generic",
+            "nodes": {"read": tool(observe), "measured": {"type": "noop"}},
+            "edges": [["START", "read"], ["read", "measured"], ["measured", "END"]],
+            "exit": {"router_field": None, "success_values": ["measured"]},
+            "on_error": "unavailable",
+        }},
+    }
 
 
 class ControlContract(unittest.TestCase):
@@ -192,6 +214,53 @@ class ControlContract(unittest.TestCase):
         }
         policy = self.policy("yam-1", graph)
         self.complete(policy, feedback("yam-1"))
+        self.assertEqual(self.sent, [])
+
+    def test_upstream_call_guard_fails_run_instead_of_reporting_completion(self):
+        station = "yam-1"
+        policy = self.policy(station, recovery_workflow("read_state"))
+        # Enable a limit only for this fixture. GaP resolves tool tags and
+        # raises its own GuardLimitExceeded before invoking the read.
+        descriptor = policy.registry.get("yam.read_state")
+        with (patch.object(descriptor, "tags", ("perception",)),
+              patch.dict("os.environ", {"GAP_MAX_PERCEPTION_CALLS": "0"}),
+              self.assertRaisesRegex(RuntimeError, "perception call limit exceeded")):
+            self.dispatch(policy, feedback(station))
+        self.assertEqual(policy.public_config()["graph_stage"], "graph_failed")
+        self.assertEqual(self.sent, [])
+
+    def test_session_denial_and_lease_loss_bypass_subgraph_recovery(self):
+        station = "yam-1"
+        initial = feedback(station)
+        for issue in ("denial", "lease", "cursor", "native rejection"):
+            with self.subTest(issue=issue):
+                policy = self.policy(station, recovery_workflow("read_state"))
+                if issue == "denial":
+                    first = SessionAPIError("Synthetic access denied", status=403)
+                elif issue == "lease":
+                    first = {**initial, "lease_id": "other"}
+                elif issue == "cursor":
+                    first = {**initial, "step_id": 1}
+                else:
+                    first = RuntimeError("Session changed before model retry")
+                policy.refresh_observation = Mock(side_effect=[first, initial])
+                with self.assertRaisesRegex(NodeExecutionError, "denied|lease or command cursor|Session changed"):
+                    self.dispatch(policy, initial)
+                self.assertEqual(policy.refresh_observation.call_count, 1)
+                self.assertEqual(policy.public_config()["graph_stage"], "graph_failed")
+        self.assertEqual(self.sent, [])
+
+    def test_camera_access_denial_bypasses_subgraph_recovery(self):
+        station = "yam-1"
+        camera = ApiDepth("https://offline.invalid", robot_id=station)
+        policy = self.policy(station, recovery_workflow("capture_overhead_rgbd"), overhead=camera)
+        denial = HTTPError(camera.depth_url, 403, "Synthetic access denied", {}, None)
+        self.addCleanup(denial.close)
+        with (patch.object(camera, "read", side_effect=denial) as read,
+              self.assertRaisesRegex(NodeExecutionError, "Overhead RGB-D access denied")):
+            self.dispatch(policy, feedback(station))
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual(policy.public_config()["graph_stage"], "graph_failed")
         self.assertEqual(self.sent, [])
 
     def test_overhead_native_bundle_and_projection_use_correlated_state(self):

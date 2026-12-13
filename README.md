@@ -33,7 +33,7 @@ To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT` and
 
 Motion tools return the measured state after correlated settled completion. BluPe sends degree-valued joints with contiguous step IDs at 10 Hz. The adapter has no direct session capability. BluPe owns queue, lease, Home, hardware validation, Stop, and normal release. Motion failure aborts the graph. Trace files record graph execution and measured tool results.
 
-The camera pair must be newer than matched Home or motion feedback and less than two seconds old at use. The runner checks the active lease and command cursor around acquisition. A new capture or motion invalidates the previous handle. GaP traces contain the handle and measurements. The paired RGB and depth stay in runner memory for a configured perception adapter. Surface measurements still require a grasp or placement plan and physical calibration verification.
+Workflows with an independent source of calibrated target coordinates can omit the camera tools. When a workflow uses overhead projection, the pair must be newer than matched Home or motion feedback and less than two seconds old at use. The runner checks the active lease and command cursor around acquisition. A new capture or motion invalidates the previous handle. GaP traces contain the handle and measurements. The paired RGB and depth stay in runner memory for a configured perception adapter. Surface measurements still require a grasp or placement plan and physical calibration verification.
 
 ## Run the standalone playground
 

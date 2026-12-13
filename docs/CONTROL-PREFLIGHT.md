@@ -153,3 +153,22 @@ measurement metadata and no raw frames.
 All camera bytes came from the test process. The fixture did not verify either
 station's live RGB-D service or physical projection accuracy. Scene detection,
 task execution and public replay still require their own acceptance runs.
+
+## Terminal failure regressions
+
+On December 12, 2026, three focused tests failed against `5f075f6`. The
+upstream call-count guard escaped the worker and the adapter raised
+`PolicyComplete`. The denial and lease/cursor cases entered the graph's
+`on_error` branch. Its test fallback requested a left gripper target of
+`0.5` from `0.9992793312193716` at synthetic cursor `0`. The original code
+produced a five-waypoint packet and posted it to the in-process actuator spy
+in the denial/lease cases. Camera denial also entered the motion fallback.
+
+The repaired adapter reports the call-count failure to the runner and requires
+a successful end node before reporting completion. Session and RGB-D access
+denials, Stop, latched trajectory failures, and invalidated native run state
+prevent entry into graph recovery. The same three tests passed in the full
+offline suite. It passed 23 tests in 7.388 s with a 7.931 s command runtime.
+The failure fixtures used no live camera, session, or motion. Existing valid
+motion, correlated completion, Stop and one-attempt dispatch checks also
+passed. Deployed behavior is pending.
