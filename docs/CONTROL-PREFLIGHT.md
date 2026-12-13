@@ -721,3 +721,37 @@ available at termination. The benchmark used no camera footage, robot
 session, motion, or Vertex model call. The website continues to use its
 read-only release while the command-enabled deployment and physical
 task remain unverified.
+
+## RunPod reference launch rehearsal
+
+On December 13, 2026, one private Secure Cloud L4 ran the complete reference
+launch with the local image workers and the locked VLM and geometry
+environments installed. The rehearsal used source
+[`3aa4ee70c138e6facc804e85aa3ec52cdf96538d`](https://github.com/andlyu/blupe-graph-as-policy/commit/3aa4ee70c138e6facc804e85aa3ec52cdf96538d),
+[its passing GitHub check](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49111907751),
+and the pinned GaP, BluPe and Open Robot Skills source. The Mac offline
+release gate passed 42 tests in 28.808 s, with a 43.98 s command runtime.
+
+The L4 installed and verified the selected DINO and SAM3 assets with
+`tools/prepare-reference.sh`. The exact published revision then ran
+`tools/serve.sh` with its full offline release gate. The private listener
+returned HTTP 200 at `127.0.0.1:18512` after 33.057 s and reported both
+verified checkpoint revisions in its session response. The generated-image
+warmup in that launch took 4.877 s for DINO detection, 11.052 s for SAM3 box
+segmentation and 0.371 s for SAM3 text segmentation. The loopback launch
+used the fixture station and `https://queue.invalid`. Its worker-boot check
+made zero camera or Vertex requests and zero actuator dispatches.
+
+A separate direct read from the existing Robo-house backend returned
+`queue_ready: true` while the station was idle. The current calibration
+`40a9220259748447f0564404fbc0aa40e236786182992895cef9ee0e51f88f11`
+still reported provisional camera-to-arm extrinsics. One aligned 640 × 480
+overhead frame decoded at 1.653 s of age with 85.9 percent valid depth. The
+image stayed local. The block and receiving box, arm path and independent
+camera accuracy at both task locations still need on-site measurements.
+
+The provider confirmed termination at 12:55:21 UTC. The temporary allocation
+lasted about 9 min 57 s at the quoted `$0.69/hour`, or about `$0.11` in
+estimated compute. The billing record was pending at teardown. The public
+playground remains read-only pending its command deployment and physical
+task and replay verification.

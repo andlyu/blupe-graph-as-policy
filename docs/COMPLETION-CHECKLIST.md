@@ -521,9 +521,12 @@ before any completion claim.
   The [reference startup check](CONTROL-PREFLIGHT.md#reference-worker-startup)
   verifies worker ordering and the environment locks offline and records
   current compute capacity on the station.
-  Live graph generation and deployed perception services still need
-  verification. Robo-house's GPU was measured at 6 GiB, and the reference
-  quickstart documents approximately 10 GB.
+  The [RunPod launch rehearsal](CONTROL-PREFLIGHT.md#runpod-reference-launch-rehearsal)
+  verifies both checkpoint revisions, all four locked worker environments,
+  and the normal site startup through a private fixture with generated
+  images. The production perception connection and live task remain open.
+  Robo-house's GPU was measured at 6 GiB, and the reference quickstart
+  documents approximately 10 GB.
 - Final verification (reviewer/date, tested website URL and deployed revision,
   physical run reference):
 - Final checklist review (evidence for every item, replay links/timings, unmet
