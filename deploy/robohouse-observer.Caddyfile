@@ -1,0 +1,44 @@
+# Import inside the GaP HTTPS site block on the BluPe video host.
+@gapViewerPage {
+    method GET HEAD
+    path /
+}
+# HLS.js uses a MediaSource blob URL for the video element.
+header @gapViewerPage {
+    Content-Security-Policy "media-src 'self' https://huggingface[.]co" "media-src 'self' blob: https://huggingface.co"
+    defer
+}
+
+@gapViewerConfig {
+    method GET HEAD
+    path /synchronized/viewer-config.json
+}
+handle @gapViewerConfig {
+    root * /var/www/blupe-graph-as-policy
+    rewrite * /robohouse-observer-viewer.json
+    header Cache-Control "no-store"
+    header X-Content-Type-Options "nosniff"
+    file_server
+}
+
+@gapRoboHouseMedia {
+    method GET HEAD
+    path_regexp gap_robohouse_media ^/robo-house/[A-Za-z0-9_-]+[.](m3u8|mp4|m4s|ts|aac)$
+}
+@gapPlaybackCookie header_regexp gap_playback_cookie Cookie "(?:^|;[[:space:]]*)(cookieCheck=1)(?:;|$)"
+@gapMediaSession header_regexp gap_media_session Cookie "(?:^|;[[:space:]]*)(hlsSession=[A-Za-z0-9_.~%+/=-]+)(?:;|$)"
+handle @gapRoboHouseMedia {
+    route {
+        vars {
+            gap_cookie_check ""
+            gap_media_session ""
+        }
+        vars @gapPlaybackCookie gap_cookie_check "{re.gap_playback_cookie.1}; "
+        vars @gapMediaSession gap_media_session {re.gap_media_session.1}
+        reverse_proxy 127.0.0.1:8888 {
+            header_up Cookie "{vars.gap_cookie_check}{vars.gap_media_session}"
+            header_up -Authorization
+            header_up -X-YAM-Runner-Token
+        }
+    }
+}

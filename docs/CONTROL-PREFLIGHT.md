@@ -314,3 +314,19 @@ still pending.
 The first clean CI environment exposed an undeclared OpenCV import in the
 reference crop-sheet code. The runtime requirements now include the pinned
 headless OpenCV package used by the local fixture.
+
+## Robo-house Observer playback
+
+On December 13, 2026, the public read-only preview served the native four-camera
+layout and the Robo-house HLS master and media playlists on the same origin.
+The [Caddy fragment](../deploy/robohouse-observer.Caddyfile) forwards only the
+relay's two playback cookies and allows the browser's MediaSource URL in the
+playground page's media policy. The layout file comes from the pinned BluPe
+runner. Its SHA-256 is
+`3e961d34c9c77949aa8253d61a890ec659d54e4eb81224ec0ad5dd3c197c4ad4`.
+
+Anonymous Chrome playback saw two successful media-playlist requests and
+three presented frames in the 1920 × 1080 Observer tile from a 2560 × 1080
+stream. The command finished in 3.21 s. Playback was muted and Run was
+disabled. The check saved no video. Physical task and replay verification are
+pending.

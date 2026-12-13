@@ -558,7 +558,8 @@ before any completion claim.
   [Public Robo-house playground, read-only](https://graph-as-policy.54.209.185.15.sslip.io/).
 - Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
-  the server-side Run rejection. Command-enabled deployment is pending.
+  the server-side Run rejection. The [Observer playback check](CONTROL-PREFLIGHT.md#robo-house-observer-playback)
+  verified advancing live video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
   [bd64c06d5486b85bbce7fa0d54f612428f696869](https://github.com/andlyu/blupe-graph-as-policy/commit/bd64c06d5486b85bbce7fa0d54f612428f696869).

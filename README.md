@@ -43,6 +43,8 @@ Workflows with an independent source of calibrated target coordinates can omit t
 
 The launcher uses the native BluPe queue, live viewer, Run, Stop and replay controls. The runs table makes replay browsing available without an embedding model. The launcher runs the offline suite before starting Uvicorn on loopback. The public deployment needs an HTTPS reverse proxy. Command-enabled startup requires FFmpeg on the runner host.
 
+For the Robo-house Observer tile, use the [Observer reverse proxy configuration](deploy/robohouse-observer.Caddyfile) on the BluPe video host. Put the pinned BluPe `codex-runner/config/robohouse-observer-viewer.json` at `/var/www/blupe-graph-as-policy/robohouse-observer-viewer.json`. The viewer uses that layout to crop the Observer tile from the public Robo-house HLS stream.
+
 The overhead replay starts after BluPe admits the run and can include the Home preparation period. It retains camera-source timestamps for comparison with the run timing panel.
 
 ```sh
