@@ -876,3 +876,14 @@ The 50-test offline suite passed in 11.508 s, with a 12.38 s command
 runtime. The native RPC fixture verified that the connections were reported
 open during dispatch and closed after teardown. The normal Run route
 returned 503 for the disconnected fixture and made zero queue calls.
+
+The public playground promoted
+[`bfeacc073a9c9912e7e29e99a7f56768eafbb7ef`](https://github.com/andlyu/blupe-graph-as-policy/commit/bfeacc073a9c9912e7e29e99a7f56768eafbb7ef)
+on December 13, 2026. On the deployment host, all 50 tests passed in
+38.205 s inside the network-isolated release gate. The transient service
+ran 41.396 s. The release log SHA-256 was
+`57fbcc8686599b17a0d035c9ba11634e6302212553f580497760a17a6418b18f`.
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49116735711)
+also passed for the deployed source. The public HTTPS homepage and
+anonymous session returned HTTP 200, and the session still reported
+`read_only: true`. Physical task and replay verification remain open.
