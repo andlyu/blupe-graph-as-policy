@@ -1216,3 +1216,70 @@ camera outage and a low pen. The raised pen reached the
 missing-grasp stop. The camera-only client implements no actuators and cannot
 continue to motion. The physical launch route remains locked until a separate
 hardware release with the bound, verified setup. No mock placement is reported.
+
+### Controller package and selected safety profile
+
+On December 13, 2026, at 17:54–17:56 UTC, read-only inspection traced the
+running Robo-house service to the controller package through two paths.
+The active interpreter's editable installation and the recovery wrapper's
+runtime directory resolved to the same operator. The launcher selected
+`packaged-controller`. The operator, guard, parser and retimer hashes
+matched the [offline fixture](#current-robo-house-gateway-preflight).
+The source and selected files predated the service process.
+
+The controller's calibration loader assigns the model and safety files
+from the selected manifest before constructing the operator. The selected
+safety file differs from the offline default in `rest_tip_m` only. It
+requires collision checking. The backend reapplies a centerline crossing
+limit and constructs the bimanual guard with forward kinematics and the
+collision callback. The model loader enables contact on group 0 geometry.
+
+| Selected file | Verified SHA-256 |
+| --- | --- |
+| Safety | `172afc8a82d2b04fb03404e20ae5342a9272bdaae520b77e7caaa1e0c57bd965` |
+| Scene | `42d5f5b0213513e4bbda4645d4af513147ed492834fdb82ef5658ca3f05de18f` |
+| Robot model | `22ed2648615c1e2fa8dfb0428e1b62d75a7a363374d6ce4b7bafe09ed5987edf` |
+
+All three hashes matched the manifest and the
+[pinned BluPe workspace](https://github.com/andlyu/blupe-remote-bots/blob/5d8e056c47ea837a78dd8b9f6e05f08847b48e18/codex-runner/src/remote_yam/controller_workspace.py).
+The manifest, live status and live calibration agreed on joint calibration
+`93c4db966dca49dbb831a2215f4dfc5fb83bf82eabfe99b3035a027aa7fc9275`.
+Live status showed 0.62 m base spacing, 0.30 m centerline crossing and
+idle mode. The model locates the arms at Y = ±0.31 m. The
+[runner](https://github.com/andlyu/blupe-remote-bots/blob/5d8e056c47ea837a78dd8b9f6e05f08847b48e18/codex-runner/src/remote_yam/roboharness_control.py)
+intersects its workspace with the profile, keeping a 30 mm lower bound on
+tool-center height. The operator's wider reported limits do not change it.
+
+These checks establish the selected files and startup path. Neither status
+nor calibration reported the active safety digest. Runtime collision
+rejection, the physical base spacing and camera accuracy remain open. No
+controller changes, robot commands or test packets were sent to the station.
+
+### Home feedback and Run availability
+
+The [setup lease](#normal-queue-admission-and-home) delivered Home and
+station safety separately. The [offline test](../tests/test_control_contract.py)
+`test_leased_home_requires_independent_station_safety_before_gap_dispatch`
+reproduces that event shape with synthetic feedback. It runs the pinned
+`RunnerController` through GaP and the canonical serializer with an HTTP
+transport spy. A matched lease and fresh safe station report yielded one
+validated gripper packet at the spy, retaining the original Home timestamp.
+Missing safety, a station observation older than Home, emergency stop,
+reported contact and a changed lease each yielded zero packets.
+
+The command `bash tools/run.sh -m unittest discover -s tests -v` passed
+65 tests locally in 14.461 s on December 13, 2026. The new test changes
+no production code. The fixture made no connection to the robot.
+
+At 17:56:55 UTC, Chromium activated the visible **Run** button by mouse at
+1360 × 820 and touch at 390 × 844. Both opened a dialog with an enabled
+**Run Graph-as-Policy** button. Only anonymous session creation was allowed
+as a POST. The [previous camera run](#public-camera-only-run) covers final
+submission. A separate HTTPS check at 17:57 UTC verified `no-store` on the
+page and scripts, exact GaP script and stylesheet bytes, and the public
+stopped result. Tabs left open before the release need to reload.
+
+At 17:53:52 UTC the live scene check found the pen and keyboard. Both
+arms' projections put the pen top at approximately 14.6 mm and the lowest
+shared vertical pad reach at 20.5 mm. These are provisional camera and
+model estimates. No physical grasp, placement, or replay was verified.

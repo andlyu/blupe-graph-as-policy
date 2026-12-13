@@ -145,8 +145,14 @@ class ControlContract(unittest.TestCase):
         def wire(req, **kwargs):
             self.assertEqual(req.full_url, "https://offline.invalid/v1/sessions/offline/trajectories")
             self.assertEqual(req.method, "POST")
-            self.sent.append(json.loads(req.data))
-            return io.BytesIO(b'{"accepted":true}')
+            payload = json.loads(req.data)
+            self.sent.append(payload)
+            points = payload["waypoints"]
+            receipt = {k: payload[k] for k in ("schema_version", "episode_id", "lease_id", "trajectory_id")}
+            receipt.update(accepted=True, duplicate=False, session_id="offline", dispatched_at=time.time(),
+                           first_step_id=points[0]["step_id"], last_step_id=points[-1]["step_id"],
+                           waypoint_count=len(points))
+            return io.BytesIO(json.dumps(receipt).encode())
 
         network = patch("remote_yam.session.request.urlopen", side_effect=wire)
         network.start()
@@ -1236,6 +1242,61 @@ class ControlContract(unittest.TestCase):
         with self.assertRaisesRegex(NodeExecutionError, "must use the reviewed task arm"):
             self.dispatch(policy, feedback(station))
         self.assertEqual(self.sent, [])
+
+    def test_leased_home_requires_independent_station_safety_before_gap_dispatch(self):
+        # Robo-house sends the matched Home event and station safety separately.
+        # Exercise the pinned runner's reconciliation, not a synthetic merge.
+        station = "robot-ba8413962083809c"
+        for issue in ("missing", "stale", "estop", "contact", "lease changed", "ready"):
+            with self.subTest(issue=issue):
+                policy = self.policy(station, workflow({"open": tool("set_gripper", arm="left", fraction=1.)}))
+                homes = []
+                policy.home_feedback_sink = homes.append
+                leased = feedback(station)
+                for key in ("safety", "source", "jetson_id"):
+                    leased.pop(key)
+                monitor = {**feedback(station), "mode": "API_ACTIVE",
+                           "safety": {"ok": True, "estop_engaged": False, "contact_count": 0}}
+                for key in ("lease_id", "episode_id", "step_id"):
+                    monitor.pop(key)
+                if issue == "missing":
+                    monitor.pop("safety")
+                elif issue == "stale":
+                    monitor["observed_at"] = leased["observed_at"] - .1
+                elif issue == "estop":
+                    monitor["safety"]["estop_engaged"] = True
+                elif issue == "contact":
+                    monitor["safety"]["contact_count"] = 1
+                api = self.api(station)
+                runner = RunnerController(api, robot_id=station)
+                runner._status, runner._session_id, runner._provider = "running", "offline", policy
+                runner._episode_id, runner._lease_id = leased["episode_id"], leased["lease_id"]
+                runner.update_monitor_observation(monitor)
+                session = {"status": "running", "episode_id": runner._episode_id,
+                           "lease_id": "changed" if issue == "lease changed" else runner._lease_id,
+                           "latest_observation_step": 0, "active_trajectory": None}
+                with patch.object(api, "get_session", return_value=session), \
+                     patch.object(api, "get_robot_observation", return_value=monitor), \
+                     patch("remote_yam.controller.FEEDBACK_WAIT_S", .2):
+                    if issue in ("missing", "stale", "estop", "contact"):
+                        with self.assertRaisesRegex(RuntimeError, "Hardware feedback blocked"):
+                            runner._observation({}, leased)
+                        self.assertEqual(homes, [])
+                        self.assertIsNone(policy._thread)
+                    elif issue == "lease changed":
+                        with self.assertRaisesRegex(NodeExecutionError, "Session changed"):
+                            runner._observation({}, leased)
+                    else:
+                        runner._observation({}, leased)
+                        self.assertEqual(runner._packets_submitted, 1)
+                        self.assertEqual(len(homes), 1)
+                        self.assertEqual(homes[0]["observed_at"], leased["observed_at"])
+                        self.assertEqual(len(self.sent), 1)
+                        packet = self.sent.pop()
+                        self.assertEqual(packet["lease_id"], leased["lease_id"])
+                        self.assertEqual(packet["episode_id"], leased["episode_id"])
+                        self.assertEqual(packet["waypoints"][-1]["left_gripper"], 1.)
+                self.assertEqual(self.sent, [])
 
     def test_requires_fresh_admitted_matched_home_and_calibration(self):
         for station in STATIONS:

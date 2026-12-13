@@ -556,6 +556,10 @@ before any completion claim.
   The [Robo-house gateway preflight](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
   verified the current calibration binding and exercised the installed
   trajectory admission and guard offline with actuator dispatch stubbed.
+  The [selected profile investigation](CONTROL-PREFLIGHT.md#controller-package-and-selected-safety-profile)
+  matched the controller's calibration, safety and model files to the pinned
+  workspace. The [Home feedback regression](CONTROL-PREFLIGHT.md#home-feedback-and-run-availability)
+  exercised the separate leased Home and station safety inputs offline.
 - Failure regressions (sanitized packet/starting state, dispatch classification,
   red-to-green proof, unchanged safety checks and deployed repair revision):
   The timeout regression in [offline preflight](CONTROL-PREFLIGHT.md) exercises
@@ -579,6 +583,11 @@ before any completion claim.
 - Model-as-approach evidence (executed approach, website Model value, stored run
   record, queue/email notification and replay/history attribution; separate
   underlying model/checkpoint configuration):
+  The [desktop and mobile check](CONTROL-PREFLIGHT.md#home-feedback-and-run-availability)
+  verified the launch dialog. The desktop Model control and the public
+  camera result identified Graph-as-Policy. The receipt records graph
+  authoring and CPU perception separately. Physical queue attribution
+  and replay history are still pending.
 - Human join evidence (name/email collection or confirmation, prefilled defaults
   and edits to both fields): Native browser fields and local defaults are wired.
   [Browser and offline checks](CONTROL-PREFLIGHT.md#browser-fixture-verification)

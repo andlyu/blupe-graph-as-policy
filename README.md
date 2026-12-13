@@ -2,6 +2,8 @@
 
 [Run Graph-as-Policy on the live Robo-house camera](https://graph-as-policy.54.209.185.15.sslip.io/)
 
+Reload any tab opened before camera runs launched. Click **Run**, enter your public name if prompted, then select **Run Graph-as-Policy**. The graph reads the overhead color and depth frame and checks the green marker and keyboard. The current deployment stops before arm movement. [See a recorded camera result](https://graph-as-policy.54.209.185.15.sslip.io/api/marker-runs/747ce173ae1442d2b5f5fc61ac229d83).
+
 The adapter runs [Graph-as-Policy](https://github.com/graph-robots/graph-as-policy) v3 workflow artifacts through the upstream Python executor. It connects GaP's tool registry to the existing BluPe YAM trajectory builder, packet bridge and session controller. See the [integration checklist](docs/COMPLETION-CHECKLIST.md) for acceptance status.
 
 ## Run the offline contract check
