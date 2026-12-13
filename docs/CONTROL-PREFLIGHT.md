@@ -133,3 +133,23 @@ timestamp. No physical motion timestamp or adjusted latency is inferred from
 these events. The harness still requires a timed screen recording with the
 actual Run click, visual confirmation of Home and first method-driven motion
 before evaluating the two physical timing budgets.
+
+## Overhead RGB-D fixture
+
+On December 12, 2026, the pinned offline suite passed all 20 tests. The test
+process ran in 6.878 s and the full command took 7.442 s. Four tests used
+synthetic data with the pinned YAM-1 calibration and the real native RGB-D
+encoder, capture-path validation, GaP executor, and projection code.
+
+The fixtures cover the advertised native route, factory-aligned projection
+into both arm bases, retention of the original settled timestamp across fresh
+telemetry reads, and a retry of an image pair with an older color timestamp.
+They reject a mismatched calibration, a changed lease, an aged frame handle,
+reuse after a movement packet, out-of-bounds pixels, and missing depth. The
+read-only cases produced zero actuator POSTs. The motion-invalidation case
+sent its one gripper packet to the in-process actuator spy. The GaP trace held
+measurement metadata and no raw frames.
+
+All camera bytes came from the test process. The fixture did not verify either
+station's live RGB-D service or physical projection accuracy. Scene detection,
+task execution and public replay still require their own acceptance runs.

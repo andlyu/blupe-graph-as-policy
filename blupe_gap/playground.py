@@ -68,7 +68,6 @@ class GaPPlayground(HostedRunner):
         self.calibration_id = calibration_id
         self.underlying_models = underlying_models.copy()
         state_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.depth = ApiDepth(PUBLIC_CAMERA_ORIGIN, robot_id=robot_id)
         self.replays = PublicCameraReplay(
             state_root / "replays", robot_id=robot_id, origin=PUBLIC_CAMERA_ORIGIN, model=APPROACH,
         )
@@ -122,15 +121,18 @@ class GaPPlayground(HostedRunner):
     def make_provider(self, model, directory):
         if model != APPROACH:
             raise RequestError(400, "Choose Graph-as-Policy")
+        depth = ApiDepth(PUBLIC_CAMERA_ORIGIN, robot_id=self.robot_id)
         try:
-            report = json.loads(self.depth.read("/calibration", 256_000))
+            report = json.loads(depth.read("/calibration", 256_000))
             return GraphAsPolicy(
                 workflow_path=self.workflow_path, recording_root=directory,
                 robot_id=self.robot_id, calibration_report=report, calibration_id=self.calibration_id,
-                underlying_models=self.underlying_models,
+                underlying_models=self.underlying_models, overhead=depth,
             )
         except (ValueError, RuntimeError, OSError, PipelineError) as exc:
             raise RequestError(503, "Graph-as-Policy needs a valid workflow and station calibration.") from exc
+        finally:
+            depth.connection.close()
 
     def validate_launch(self, visitor, payload, paid):
         super().validate_launch(visitor, payload, paid)

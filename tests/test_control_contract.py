@@ -12,8 +12,10 @@ from unittest.mock import patch
 import numpy as np
 from scipy.spatial.transform import Rotation
 from gap_core.errors import GraphValidationError, NodeExecutionError
+from remote_yam.api_depth import ApiDepth, DepthSnapshot
 from remote_yam.controller import RunnerController
 from remote_yam.controller_workspace import workspace_for_robot
+from remote_yam.rgbd_native import encode, reconstruct
 from remote_yam.roboharness_control import MAX_JOINT_STEP_RAD
 from remote_yam.session import MAX_WAYPOINTS_PER_PACKET, SessionAPIError
 from remote_yam.providers import PolicyComplete
@@ -51,6 +53,30 @@ def workflow(nodes):
     }
 
 
+def overhead_bundle(report, captured_at, **metadata_changes):
+    camera = report["cameras"]["top"]
+    width, height = camera["image_size"]
+    metadata = {
+        "schema_version": 1, "robot_id": report["robot_id"], "camera": "top",
+        "calibration_id": report["calibration_id"], "captured_at": captured_at,
+        "color_captured_at": captured_at, "depth_captured_at": captured_at,
+        "depth_units": "meters", "depth_aligned_to": "color", "depth_semantics": "optical_z",
+        "depth_coordinate_frame": "color_optical", "sensor_serial": camera["depth_sensor_serial"],
+        "factory_color_intrinsics": camera["depth_intrinsics"], "depth_scale_m": .001,
+        "T_color_depth": {"rotation": np.eye(3).tolist(), "translation_m": [0, 0, 0]},
+        **metadata_changes,
+    }
+    rgb = np.zeros((height, width, 3), dtype=np.uint8)
+    native = np.full((height, width), 600, dtype=np.uint16)
+    native[:6, :6] = 0
+    return encode(rgb, native, reconstruct(native, metadata), metadata)
+
+
+def project(arm="left", *, u=320, v=185):
+    return tool("project_overhead_pixel", frame_id={"$ref": "capture.frame_id"},
+                u=u, v=v, arm=arm)
+
+
 class ControlContract(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -69,7 +95,7 @@ class ControlContract(unittest.TestCase):
         network.start()
         self.addCleanup(network.stop)
 
-    def policy(self, station, graph, **report_changes):
+    def policy(self, station, graph, *, overhead=None, **report_changes):
         report = json.loads((FIXTURES / f"roboharness-{STATIONS[station]}-calibration.json").read_text())
         profile = workspace_for_robot(station)
         if profile.joint_offsets_rad is not None:
@@ -87,6 +113,7 @@ class ControlContract(unittest.TestCase):
         policy = GraphAsPolicy(
             workflow_path=self.workflow_path, recording_root=self.root,
             robot_id=station, calibration_report=report, calibration_id=expected_calibration,
+            overhead=overhead,
         )
 
         def stop_and_join():
@@ -165,6 +192,111 @@ class ControlContract(unittest.TestCase):
         }
         policy = self.policy("yam-1", graph)
         self.complete(policy, feedback("yam-1"))
+        self.assertEqual(self.sent, [])
+
+    def test_overhead_native_bundle_and_projection_use_correlated_state(self):
+        station = "yam-1"
+        camera = ApiDepth("https://offline.invalid", robot_id=station)
+        graph = workflow({"capture": tool("capture_overhead_rgbd"),
+                          "left": project(), "right": project("right")})
+        policy = self.policy(station, graph, overhead=camera)
+        initial = feedback(station)
+        report = policy._overhead_calibration
+        requests = []
+
+        def read(suffix):
+            requests.append(suffix)
+            # The first color image predates Home even though the nominal
+            # pair timestamp is newer. Only the next whole pair may be used.
+            times = ({"color_captured_at": initial["observed_at"] - .01}
+                     if len(requests) == 1 else {})
+            return overhead_bundle(report, time.time(), **times)
+
+        events = []
+        policy.refresh_observation = lambda: {**initial, "observed_at": time.time()}
+        policy.interaction_sink = lambda kind, message, **fields: events.append(fields)
+        with patch.object(camera, "read", side_effect=read):
+            self.complete(policy, initial)
+        self.assertEqual(requests, ["/cameras/top.rgbd-native.zip"] * 2)
+        captured = next(event for event in events if "frame_id" in event)
+        self.assertGreater(captured["captured_at"], initial["observed_at"])
+        self.assertEqual((captured["width"], captured["height"]), (640, 360))
+        trace = policy._recordings / "gap-trace"
+        for arm in ARMS:
+            output = json.loads((trace / "node_data" / arm / "output.json").read_text())
+            top = report["cameras"]["top"]
+            # This fixture's factory-aligned RGB has zero distortion. The
+            # separate board-fit K is for a different image profile.
+            factory = top["depth_intrinsics"]
+            x = .6 * (320 - factory["ppx"]) / factory["fx"]
+            y = .6 * (185 - factory["ppy"]) / factory["fy"]
+            expected = np.asarray(top["T_base_camera"][arm]) @ [x, y, .6, 1]
+            np.testing.assert_allclose(output["point_base_m"], expected[:3], atol=1e-7)
+        self.assertFalse(any(path.suffix in {".zip", ".jpg", ".npz", ".png"}
+                             for path in trace.rglob("*")))
+        self.assertEqual(self.sent, [])
+
+    def test_overhead_rejects_invalid_bundle_and_changed_lease(self):
+        station = "yam-1"
+        graph = workflow({"capture": tool("capture_overhead_rgbd")})
+        for wrong_lease in (False, True):
+            with self.subTest(wrong_lease=wrong_lease):
+                camera = ApiDepth("https://offline.invalid", robot_id=station)
+                policy = self.policy(station, graph, overhead=camera)
+                initial = feedback(station)
+                fields = {} if wrong_lease else {"calibration_id": "other"}
+                expected = "lease or command cursor" if wrong_lease else "identity/calibration"
+                if wrong_lease:
+                    updates = iter([initial, {**initial, "lease_id": "other"}])
+                    policy.refresh_observation = lambda: next(updates)
+                with (patch.object(camera, "read", side_effect=lambda _: overhead_bundle(
+                          policy._overhead_calibration, time.time(), **fields)),
+                      self.assertRaisesRegex(NodeExecutionError, expected)):
+                    policy.build_trajectory("offline fixture", initial, 0)
+                self.assertIsNone(policy._overhead_frame)
+        self.assertEqual(self.sent, [])
+
+    def test_overhead_stale_sample_and_motion_cannot_reuse_frame(self):
+        station = "yam-1"
+        for motion in (False, True):
+            with self.subTest(motion=motion):
+                camera = ApiDepth("https://offline.invalid", robot_id=station)
+                nodes = {"capture": tool("capture_overhead_rgbd")}
+                if motion:
+                    nodes["move"] = tool("set_gripper", arm="left", fraction=.5)
+                nodes["project"] = project()
+                policy = self.policy(station, workflow(nodes), overhead=camera)
+                initial = feedback(station)
+                captured = DepthSnapshot.age
+                calls = 0
+
+                def age(snapshot):
+                    nonlocal calls
+                    calls += 1
+                    return 2. if not motion and calls > 1 else captured(snapshot)
+
+                with (patch.object(DepthSnapshot, "age", age),
+                      patch.object(camera, "read", side_effect=lambda _: overhead_bundle(
+                          policy._overhead_calibration, time.time()))):
+                    state = self.dispatch(policy, initial)[1] if motion else initial
+                    expected = "current overhead RGB-D" if motion else "No image"
+                    with self.assertRaisesRegex(NodeExecutionError, expected):
+                        policy.build_trajectory("offline fixture", state, state["step_id"])
+                self.assertIsNone(policy._overhead_frame)
+                self.assertEqual(len(self.sent), int(motion))
+
+    def test_overhead_rejects_invalid_pixel_and_missing_depth(self):
+        for u, v, expected in ((-1, 185, "in-bounds"), (2, 2, "No measured depth")):
+            with self.subTest(u=u, v=v):
+                station = "yam-1"
+                camera = ApiDepth("https://offline.invalid", robot_id=station)
+                policy = self.policy(station, workflow({
+                    "capture": tool("capture_overhead_rgbd"), "project": project(u=u, v=v),
+                }), overhead=camera)
+                with (patch.object(camera, "read", side_effect=lambda _: overhead_bundle(
+                          policy._overhead_calibration, time.time())),
+                      self.assertRaisesRegex(NodeExecutionError, expected)):
+                    policy.build_trajectory("offline fixture", feedback(station), 0)
         self.assertEqual(self.sent, [])
 
     def test_grippers_close_open_and_partial_for_each_station_and_arm(self):

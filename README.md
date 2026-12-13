@@ -26,10 +26,14 @@ To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT` and
 | GaP node tool | Inputs and result |
 | --- | --- |
 | `yam.read_state` | Reads fresh, settled feedback for both arms. Returns positions in metres and rotation matrices in each arm's calibrated base frame, gripper fractions, and the matched cursor. |
+| `yam.capture_overhead_rgbd` | Reads the fixed overhead camera's calibrated, aligned RGB and optical depth pair. Returns an opaque frame ID, source timestamp in Unix seconds, calibration ID, and image dimensions in pixels. |
+| `yam.project_overhead_pixel` | Requires the current `frame_id`, integer pixel coordinates `u`, `v` measured from the upper left, and `arm` (`left` or `right`). Returns a measured surface point in the selected arm's base frame in metres, along with optical depth and patch quality. |
 | `yam.adjust_pose` | Requires `arm` (`left` or `right`), a 3-vector `delta_m` with norm no greater than 0.10 m, and a 3-vector `rotation_vector_rad` with norm no greater than 0.5 rad. The trajectory also has to satisfy the registered workspace, IK, joint pacing and predictive-contact checks. |
 | `yam.set_gripper` | Requires `arm` and `fraction` in [0, 1], with 0 closed and 1 open. Preserves all joints and the other gripper. |
 
 Motion tools return the measured state after correlated settled completion. BluPe sends degree-valued joints with contiguous step IDs at 10 Hz. The adapter has no direct session capability. BluPe owns queue, lease, Home, hardware validation, Stop, and normal release. Motion failure aborts the graph. Trace files record graph execution and measured tool results.
+
+The camera pair must be newer than matched Home or motion feedback and less than two seconds old at use. The runner checks the active lease and command cursor around acquisition. A new capture or motion invalidates the previous handle. GaP traces contain the handle and measurements. The paired RGB and depth stay in runner memory for a configured perception adapter. Surface measurements still require a grasp or placement plan and physical calibration verification.
 
 ## Run the standalone playground
 

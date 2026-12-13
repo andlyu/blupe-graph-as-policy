@@ -5,10 +5,14 @@ import hashlib
 from pathlib import Path
 from queue import Empty
 from threading import Event, Thread
+from time import monotonic
 from typing import TypedDict
 from uuid import uuid4
 
 from gap_core.tools import ToolRegistry
+from remote_yam.api_depth import ApiDepth, depth_robot_stopped, require_depth_age
+from remote_yam.api_depth_set import ApiDepthSet
+from remote_yam.cameras import CameraUnavailable
 from remote_yam.controller_workspace import workspace_for_robot
 from remote_yam.mujoco_ik import ROBOT_SHA256
 from remote_yam.program_packet_bridge import ProgramPacketBridge
@@ -29,6 +33,21 @@ class YAMState(TypedDict):
     left: Pose
     right: Pose
     step_id: int
+
+
+class OverheadFrame(TypedDict):
+    frame_id: str
+    captured_at: float
+    calibration_id: str
+    width: int
+    height: int
+
+
+class SurfacePoint(TypedDict):
+    point_base_m: list[float]
+    optical_z_m: float
+    patch_spread_m: float
+    valid_samples: int
 
 
 def station_control(robot_id: str, report: dict, expected_calibration_id: str):
@@ -63,13 +82,16 @@ class GraphAsPolicy(ProgramPacketBridge):
 
     def __init__(self, *, workflow_path: Path, recording_root: Path,
                  robot_id: str, calibration_report: dict, calibration_id: str,
-                 underlying_models: dict | None = None):
+                 underlying_models: dict | None = None, overhead: ApiDepth | None = None):
         self._init_packet_bridge()
         self._stop = Event()
         self._finished = Event()
         self._worker_error = None
         self._identity = None
         self._observation = None
+        self._settled_observation = None
+        self._overhead = overhead
+        self._overhead_frame = None
         self._stage = "waiting_for_home"
         self._control = station_control(robot_id, calibration_report, calibration_id)
         self._calibration_id = calibration_id
@@ -81,11 +103,20 @@ class GraphAsPolicy(ProgramPacketBridge):
         self.interaction_sink = None
         self._recordings = Path(recording_root) / f"gap-{uuid4().hex}"
         self.registry = ToolRegistry()
-        for fn, summary in (
+        tools = (
             (self.read_state, "Read fresh settled dual-arm YAM state in calibrated arm frames."),
             (self.adjust_pose, "Adjust one YAM tool by at most 0.10 m and 0.5 rad."),
             (self.set_gripper, "Set one normalized YAM gripper fraction from 0 to 1."),
-        ):
+        )
+        if overhead is not None:
+            if overhead.robot_id != robot_id or overhead.camera != "top":
+                raise ValueError("Expected the configured station's overhead RGB-D camera")
+            self._overhead_calibration = deepcopy(calibration_report)
+            tools += (
+                (self.capture_overhead_rgbd, "Capture a fresh paired RGB-D frame after settled motion."),
+                (self.project_overhead_pixel, "Measure an overhead surface point in one YAM arm base."),
+            )
+        for fn, summary in tools:
             self.registry.register_callable(f"yam.{fn.__name__}", fn, summary=summary)
         if workflow_path.name != "workflow.json":
             raise ValueError("A GaP artifact must be named workflow.json")
@@ -147,6 +178,58 @@ class GraphAsPolicy(ProgramPacketBridge):
     def read_state(self) -> YAMState:
         return self._state(self._fresh_state())
 
+    def _require_stationary(self):
+        if not depth_robot_stopped(self._fresh_state()):
+            raise RuntimeError("Overhead RGB-D requires settled hardware")
+
+    def capture_overhead_rgbd(self) -> OverheadFrame:
+        self._overhead_frame = None
+        self._require_stationary()
+        if not depth_robot_stopped(self._settled_observation):
+            raise RuntimeError("Overhead RGB-D requires a correlated settled Home or motion result")
+        self._report("capturing_observation", "Reading fresh overhead RGB-D.")
+        deadline = monotonic() + 2
+        while True:
+            snapshot = self._overhead.capture(
+                report=self._overhead_calibration,
+                cancelled=lambda: self._stop.is_set() or self.cancelled(),
+            )
+            self._require_stationary()
+            try:
+                ApiDepthSet.require_post_settle({"top": snapshot}, self._settled_observation)
+            except CameraUnavailable:
+                if monotonic() >= deadline:
+                    raise
+                self._stop.wait(.05)
+                continue
+            require_depth_age(snapshot.age())
+            break
+        frame_id = uuid4().hex
+        self._overhead_frame = (frame_id, snapshot)
+        height, width = snapshot.depth.shape
+        frame = {
+            "frame_id": frame_id, "captured_at": snapshot.metadata["captured_at"],
+            "calibration_id": self._calibration_id, "width": width, "height": height,
+        }
+        self._report("executing_workflow", "Captured fresh paired overhead RGB-D.", **frame)
+        return frame
+
+    def _overhead_snapshot(self, frame_id):
+        if self._overhead_frame is None or self._overhead_frame[0] != frame_id:
+            raise ValueError("Capture a current overhead RGB-D frame before using it")
+        snapshot = self._overhead_frame[1]
+        try:
+            self._require_stationary()
+            require_depth_age(snapshot.age())
+        except Exception:
+            self._overhead_frame = None
+            raise
+        return snapshot
+
+    def project_overhead_pixel(self, frame_id: str, u: int, v: int, arm: str) -> SurfacePoint:
+        surface = self._overhead_snapshot(frame_id).measure(u, v, arm=arm)
+        return {key: surface[key] for key in SurfacePoint.__annotations__}
+
     def adjust_pose(self, arm: str, delta_m: list[float], rotation_vector_rad: list[float]) -> YAMState:
         return self._send({
             "kind": "adjust_pose", "arm": arm, "delta_m": delta_m,
@@ -163,9 +246,11 @@ class GraphAsPolicy(ProgramPacketBridge):
         except InputRejected as exc:
             self._report("local_validation", str(exc), dispatched=False)
             raise
+        self._overhead_frame = None
         self._report("waiting_for_motion", "Packet validated. Waiting for measured motion completion.")
         measured = self._execute(packet)
         self._observation = measured
+        self._settled_observation = measured
         self._report("executing_workflow", "Motion completed with matched, settled feedback.")
         return self._state(measured)
 
@@ -181,7 +266,12 @@ class GraphAsPolicy(ProgramPacketBridge):
             if not self._stop.is_set() and not self.cancelled():
                 self._report("graph_failed", str(exc))
         finally:
-            self._finished.set()
+            self._overhead_frame = None
+            try:
+                if self._overhead is not None:
+                    self._overhead.connection.close()
+            finally:
+                self._finished.set()
 
     def build_trajectory(self, prompt, observation, first_step_id):
         self._check_cancelled()
@@ -196,6 +286,7 @@ class GraphAsPolicy(ProgramPacketBridge):
             self._control.observe(observation)
             self._identity = identity
             self._observation = deepcopy(observation)
+            self._settled_observation = self._observation
             self._report(
                 "home_feedback_confirmed", "Received matched, settled Home feedback.",
                 observed_at=observation["observed_at"], step_id=first_step_id,

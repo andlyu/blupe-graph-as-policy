@@ -140,7 +140,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         browser_submitted_at = time.time() - .15
         with (patch.object(self.app.replays, "ready", return_value=True),
               patch.object(self.app.replays, "start") as recorder,
-              patch.object(self.app.depth, "read", return_value=self.calibration),
+              patch("blupe_gap.playground.ApiDepth.read", return_value=self.calibration),
               patch.object(visitor.controller, "join_and_run") as admission):
             status, _, result = await self.request(
                 "POST", "/api/run", payload=self.payload(
