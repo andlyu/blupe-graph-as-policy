@@ -10,6 +10,7 @@ import uvicorn
 
 from .playground import GaPPlayground
 from .reference_perception import open_reference_perception
+from .reference_weights import checkpoint_revisions
 from .task_setup import load_task_setup
 
 
@@ -52,6 +53,7 @@ def main():
                     perception = resources.enter_context(open_reference_perception(args.reference_skills))
                     timings = perception.warm_image_tools()
                     print("Reference image workers ready: " + json.dumps(timings), file=sys.stderr, flush=True)
+                    app.underlying_models["verified_checkpoint_revisions"] = checkpoint_revisions()
                     app.reference_perception = perception
         except (ValueError, OSError, RuntimeError) as exc:
             parser.error(str(exc))

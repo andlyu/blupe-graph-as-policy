@@ -16,6 +16,7 @@ from gap_core.types import CameraFrame, OrientedBoundingBox, matrix_to_pose
 from remote_yam.camera_calibration import rigid
 
 from . import REFERENCE_VISION_MODEL
+from .reference_weights import worker_environment
 
 
 SKILLS_REVISION = "752dfbd96968d4d08379f8111765efbf6457800b"
@@ -124,9 +125,19 @@ def open_reference_perception(checkout: Path):
             or not (os.environ.get("GAP_VLM_PROJECT_ID") or os.environ.get("GOOGLE_CLOUD_PROJECT"))):
         raise ValueError(f"Configure Vertex AI and {REFERENCE_VISION_MODEL} for the reference vision tool")
 
+    cache = os.environ.get("BLUPE_GAP_REFERENCE_CACHE")
+    if not cache:
+        raise ValueError("Set BLUPE_GAP_REFERENCE_CACHE to the dedicated checkpoint cache")
+    image_env = worker_environment(Path(cache))
+
     skills = SkillsRegistry()
     skills.discover(checkout / "skills", only=["perceiving-objects"])
     skills.discover(checkout / "tools", kind="tool", only=list(PERCEPTION_BUNDLES))
+    for name in PERCEPTION_BUNDLES:
+        serving = skills.get(name).meta.serving
+        serving.env.update(UV_LOCKED="1", UV_OFFLINE="1", UV_PROJECT_ENVIRONMENT=".venv")
+        if name in ("grounding-dino", "sam3"):
+            serving.env.update(image_env)
     tools = ToolRegistry()
     perception = ReferencePerception(skills, tools)
     manager = ToolBundleManager(skills, tools)

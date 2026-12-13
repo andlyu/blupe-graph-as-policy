@@ -105,15 +105,28 @@ bash tools/serve.sh --config /path/to/operator-config.json --port 8080 --read-on
 
 With `--read-only`, the page disables Run and the server rejects direct Run requests. Existing replay browsing remains available. Omit the flag when the deployment is ready to admit physical runs.
 
-For reference perception, use `--reference-skills /path/to/open-robot-skills` on the command-enabled GPU runner. The upstream bundle lockfiles resolve `graph-as-policy-core` from a sibling checkout named `graph-as-policy`. Put both full clean checkouts at the pins above in the same parent directory. From that parent, prepare the four upstream environments with the included locks.
+For reference perception, use a Linux CUDA runner and clean checkouts of
+Open Robot Skills and GaP at the pins above in the same parent directory.
+Name the GaP checkout `graph-as-policy` because the upstream bundle locks
+resolve `graph-as-policy-core` from that sibling directory. Use Python 3.11
+and uv to prepare the four locked bundle environments and the exact
+Grounding DINO Base and SAM3 checkpoints. The latter requires Hugging Face
+access to the gated artifact. Keep the checkpoint cache in an
+operator-controlled directory dedicated to this deployment. Supply any
+download credentials only in the preparation environment.
 
 ```sh
-for bundle in grounding-dino sam3 vlm geometry; do
-  uv sync --locked --project "open-robot-skills/tools/$bundle" || exit
-done
+export BLUPE_GAP_REFERENCE_CACHE=/path/to/private/reference-cache
+bash tools/prepare-reference.sh /path/to/open-robot-skills "$BLUPE_GAP_REFERENCE_CACHE"
 ```
 
-Set `GAP_VLM_PROVIDER=vertex`, `GAP_VLM_MODEL=gemini-3.1-pro-preview`, `GAP_VLM_REGION=global`, and `GAP_VLM_PROJECT_ID` for the supported project. Keep provider credentials in the runner environment. Use `UV_LOCKED=1` when launching so the workers also honor the prepared locks.
+The command-enabled launcher takes `--reference-skills /path/to/open-robot-skills`.
+It verifies both checkpoint checksums and runs the image workers with offline
+Hugging Face access. The displayed runtime provenance includes the verified
+checkpoint revisions. Set `GAP_VLM_PROVIDER=vertex`,
+`GAP_VLM_MODEL=gemini-3.1-pro-preview`, `GAP_VLM_REGION=global`, and
+`GAP_VLM_PROJECT_ID` for the supported project. Use the runner's authorized
+Vertex credentials for the vision tool.
 
 At command-enabled startup, the launcher passes a generated image to Grounding DINO and both SAM3 image paths and logs their durations before opening its HTTP listener. A failed worker keeps that launch from admitting runs. This startup check uses no camera or Vertex request. Verify deployment credentials for the separately hosted VLM before a physical run. The model processes use the upstream serving protocol and receive no robot session or actuator interface.
 
