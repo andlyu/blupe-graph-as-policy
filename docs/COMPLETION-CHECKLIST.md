@@ -502,6 +502,8 @@ before any completion claim.
   The [generated block-and-box workflow](../workflows/robohouse-block-in-box/workflow.json)
   has passed the GaP loader and synthetic success and failure routes
   [with the selected Vertex author](CONTROL-PREFLIGHT.md#generated-robo-house-block-and-box-workflow).
+  The [public read-only release](CONTROL-PREFLIGHT.md#public-preview-of-the-generated-workflow)
+  loads this exact artifact and reports that the reviewed setup is missing.
   Its reviewed setup binding is pending.
   The [reviewed setup format](../README.md#supply-reviewed-pick-and-place-measurements)
   defines the calibrated measurements the graph needs. The actual scene

@@ -915,3 +915,23 @@ five requests. Estimated cost was `$0.020` at the
 [standard global Gemini 3.1 Flash-Lite text rates](https://cloud.google.com/model-garden/pricing).
 The physical scene, setup binding, production perception and normal UI run
 with live footage and replay remain pending.
+
+### Public preview of the generated workflow
+
+On December 13, 2026, the [public playground](https://graph-as-policy.54.209.185.15.sslip.io/)
+promoted [`abf250ab2e4a8515d11924ae0bdac7a83d772881`](https://github.com/andlyu/blupe-graph-as-policy/commit/abf250ab2e4a8515d11924ae0bdac7a83d772881)
+in read-only mode. The release gate verified the generated workflow SHA-256
+above. The playground's configuration points to that exact artifact. The
+session reports that the workflow needs a reviewed setup for the robot arm,
+block and box.
+
+All 53 offline checks passed on the deployment host in 54.022 s in an
+isolated service. The service ran for 59.378 s. The SHA-256 of its log was
+`ac88e03bacf86c883d253a99fe508b95dbc8d7037731ca804e6475641f1600b7`.
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49119176512)
+passed for the same revision. The public HTTPS homepage, browser script and
+anonymous session returned HTTP 200. The session named Graph-as-Policy and
+the Robo-house block-in-box task and reported read-only mode and the reviewed
+setup notice. The browser script uses that notice and disables Run in read-only
+mode. The browser automation process failed to start, so this check used direct
+HTTPS responses. Physical motion, run timing and replay remain unverified.
