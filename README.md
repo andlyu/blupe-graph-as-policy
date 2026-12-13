@@ -172,6 +172,15 @@ It uses the keyboard's long edge to calculate placement yaw while preserving the
 reviewed grasp orientation for pickup. The run trace retains the measured target.
 The arm, calibration and grasp settings remain part of the workflow binding.
 
+A reviewed overhead keyboard setup may include `placement_roll_rad` between
+−0.5 and 0.5. It defaults to zero. A nonzero roll requires the tool X axis
+to align with the observed pen. The setting changes the setup digest.
+Before opening the gripper the adapter checks the projected pen footprint
+at the actual release offset, nominal gripper clearance above the keys,
+and inverse kinematics from the measured pose through withdrawal. Stop
+interrupts the check. This geometric screen cannot certify physical contact
+or the route. The runner still validates each packet against fresh feedback.
+
 Alternatively, a reviewed fixed placement surface can be supplied as an object.
 Its `center` is the center of the keyboard area on the support plane. The
 workflow calculates release and withdrawal relative to that area each run.
@@ -224,7 +233,10 @@ The camera runner accepts the pinned marker graph digest only, validates the
 v3 graph and runs it with GaP's WorkflowExecutor. It supplies camera capture
 and the surface setup check. Any attempt to call a motion tool terminates
 execution. The public JSON receipts under `/api/marker-runs/<run_id>` are
-separate from physical replays. In both read-only modes the server rejects
+separate from physical replays. The displayed marker top and nominal pad
+height are relative to one eligible arm base. Their difference estimates a
+reach gap, not the thickness of the marker or a safe grasp depth.
+In both read-only modes the server rejects
 physical launches. For physical runs, bind the reviewed profile and meet the
 station requirements below before starting without either flag.
 

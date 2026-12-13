@@ -31,7 +31,7 @@ from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
 from .keyboard_rgbd import KeyboardNotFound, measure_keyboard_surface
-from .marker_reach import check_marker_targets
+from .marker_reach import check_marker_route, check_marker_targets
 from .marker_rgbd import MARKER_NAMES, MARKER_RGBD, MarkerNotFound, locate_green_marker
 from .reference_perception import ReferencePerception, ReferencePerceptionUnavailable, reference_camera
 from .task_setup import (
@@ -149,7 +149,7 @@ def _placement_geometry(obb: OrientedBoundingBox, center: Vec3, orientation: Qua
 
 
 def _keyboard_placement_orientation(marker: OrientedBoundingBox, surface: PlacementSurface,
-                                    grasp_orientation: Quaternion, margin: float) -> Quaternion:
+                                    grasp_orientation: Quaternion, margin: float, roll: float = 0.) -> Quaternion:
     marker_rotation = _placement_rotation(marker["orientation"])
     surface_rotation = _placement_rotation(surface["orientation"])
     marker_axis, surface_axis = marker_rotation[:2, 0], surface_rotation[:2, 0]
@@ -163,6 +163,12 @@ def _keyboard_placement_orientation(marker: OrientedBoundingBox, surface: Placem
     if np.any(np.asarray(surface["half_extents_m"]) - envelope[:2] < margin):
         raise RunEnded("The observed marker footprint does not fit the keyboard patch")
     tool = turning * Rotation.from_matrix(_placement_rotation(grasp_orientation))
+    if roll:
+        # The reviewed roll is about the tool's long contact axis. Applying it
+        # when the marker is crosswise would tip one end into the keyboard.
+        if abs(tool.as_matrix()[:, 0] @ turning.apply(marker_rotation[:, 0])) < np.cos(.01):
+            raise RunEnded("The observed marker is misaligned with the reviewed placement roll")
+        tool = tool * Rotation.from_rotvec([roll, 0., 0.])
     return dict(zip("xyzw", tool.as_quat().tolist(), strict=True))
 
 
@@ -350,9 +356,13 @@ class GraphAsPolicy(ProgramPacketBridge):
                 raise RunEnded(str(exc)) from exc
             setup["placement_tool_orientation"] = _keyboard_placement_orientation(
                 marker, measured, setup["tool_orientation"], setup["minimum_margin_m"],
+                setup.pop("placement_roll_rad", 0.),
             )
             try:
-                check_marker_targets(self._control, setup, marker, measured)
+                targets = check_marker_targets(self._control, setup, marker, measured)
+                # _overhead_snapshot just reconciled the measured state and frame.
+                check_marker_route(self._control, self._observation, setup, targets, self._check_cancelled)
+                require_depth_age(snapshot.age())
             except InputRejected as exc:
                 self._report("local_validation", str(exc), dispatched=False)
                 raise RunEnded(f"{exc}. No motion sent.") from exc

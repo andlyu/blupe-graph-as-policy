@@ -386,6 +386,10 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(receipt["motion_sent"] or receipt["placement_verified"])
                 self.assertEqual(receipt["status"], "stopped")
                 self.assertEqual(len(receipt["steps"]), 1 if depth is None else 2)
+                self.assertTrue(receipt["steps"][0]["name"].endswith("capture_initial"))
+                if expected == "below_vertical_reach":
+                    self.assertIn("20.5 mm", receipt["stop"]["detail"])
+                    self.assertIn("arm base", receipt["stop"]["detail"])
                 self.assertNotRegex(body, rb"email|private error|lease_id|session_id|csrf")
                 cookie, self.cookie = self.cookie, None
                 result = await self.request("GET", "/api/marker-runs/" + receipt["run_id"])

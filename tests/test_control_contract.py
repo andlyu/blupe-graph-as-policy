@@ -32,10 +32,11 @@ from remote_yam.providers import PolicyComplete
 from blupe_gap.author import (
     MODEL, REGION, UNBOUND_SETUP, bind_candidate, main as author_main, tool_catalog, write_candidate,
 )
+from blupe_gap.marker_reach import check_marker_route, describe_reach
 from blupe_gap.marker_rgbd import MARKER_RGBD
 from blupe_gap.policy import GraphAsPolicy, ObjectObservation, yam_tools
 from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
-from blupe_gap.task_setup import OVERHEAD_KEYBOARD, task_setup_snapshot
+from blupe_gap.task_setup import OVERHEAD_KEYBOARD, task_setup_snapshot, validate_task_setup
 from blupe_gap.transport import GaPSessionAPI
 
 FIXTURES = Path(__file__).resolve().parents[1] / ".deps/blupe/codex-runner/tests/fixtures"
@@ -1183,9 +1184,15 @@ class ControlContract(unittest.TestCase):
             "open": tool("set_gripper", arm={"$ref": "setup.arm"}, fraction={"$ref": "setup.open_fraction"}),
         })
         width, height = top["image_size"]
-        for scene in ("keyboard", "missing keyboard", "obstructed keyboard",
+        for scene in ("keyboard", "unreachable approach", "missing keyboard", "obstructed keyboard",
                       "low pen", "pads above pen", "release outside workspace"):
             with self.subTest(scene=scene):
+                # Retain the original unreachable approach as a rejection case.
+                # The passing synthetic layout is closer with the opposite wrist yaw.
+                transform[1, 3] = -.02 if scene == "keyboard" else -.23
+                top["T_base_camera"]["left"] = transform.tolist()
+                setup["tool_orientation"] = dict(x=0., y=1., z=0., w=0.) if scene == "keyboard" else dict(
+                    x=1., y=0., z=0., w=0.)
                 setup["grasp_offset_m"] = [0., 0., .020 if scene == "pads above pen" else .004]
                 setup["release_offset_m"] = [0., -.2 if scene == "release outside workspace" else 0., .03]
                 graph["meta"] = {"task_setup_sha256": task_setup_snapshot(setup)[1]}
@@ -1223,6 +1230,7 @@ class ControlContract(unittest.TestCase):
                         self.assertEqual(len(self.sent), 1)
                     else:
                         with self.assertRaisesRegex(NodeExecutionError, {
+                            "unreachable approach": "Cannot plan the approach",
                             "missing keyboard": "one keyboard-shaped region",
                             "obstructed keyboard": "obstruction",
                             "low pen": "grasp target is outside",
@@ -1231,6 +1239,141 @@ class ControlContract(unittest.TestCase):
                         }[scene]):
                             self.dispatch(policy, state)
                         self.assertEqual(self.sent, [])
+
+    def test_marker_route_checked_from_home_through_withdrawal_before_first_packet(self):
+        station = "robot-ba8413962083809c"
+        report = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_bytes())
+        # Rounded Robo-house image geometry. Only the alternate cases raise the marker by 35 mm.
+        marker = {"center": dict(x=.275, y=-.0753, z=.00745),
+                  "extent": dict(x=.059, y=.0123, z=.00693),
+                  "orientation": dict(x=0., y=0., z=.756973693, w=-.653445352)}
+        keyboard = {"center": dict(x=.3497, y=-.46547, z=.02652),
+                    "half_extents_m": [.1436, .06615], "contact_tolerance_m": .012,
+                    "orientation": dict(x=-.00431987, y=-.00156847, z=-.69038127, w=.72343111)}
+        definitions = yam_tools(overhead=True, reference=True, surface_setup=True)
+        source = Path(__file__).resolve().parents[1] / "workflows/robohouse-marker-on-keyboard/workflow.json"
+        for case, expected in (("table", "grasp target"), ("center", "release"),
+                               ("short withdrawal", "withdraw"), ("overhang", "overhang"),
+                               ("clearance", "gripper could intersect"), ("crooked", "misaligned"),
+                               ("near edge", None)):
+            with self.subTest(case=case):
+                setup = reviewed_setup(station, report["calibration_id"], arm="left")
+                del setup["box_interior"]
+                setup.update(object_name="green marker", placement_surface=OVERHEAD_KEYBOARD,
+                             tool_orientation=dict(x=0.7569736930210205, y=0.6534453520181454, z=0., w=0.),
+                             grasp_offset_m=[0., 0., .005], lift_offset_m=[0., 0., .075],
+                             approach_offset_m=[0., 0., .075], open_fraction=.55, minimum_open_fraction=.5,
+                             maximum_closed_fraction=.35, closed_fraction=.18)
+                marker["center"]["z"] = .00745 if case == "table" else .04245
+                setup["release_offset_m"] = [0., 0., .03]
+                setup["withdraw_offset_m"] = [0., 0., .08]
+                if case not in ("center", "table"):
+                    setup["release_offset_m"][:2] = [-.04518, .07066]
+                    setup["withdraw_offset_m"][:2] = [-.04518, .07066]
+                    setup["placement_roll_rad"] = math.radians(-5 if case == "short withdrawal" else -15)
+                    setup["release_offset_m"][2] = .020 if case == "clearance" else .035
+                    if case == "overhang":
+                        setup["release_offset_m"][1] = .11
+                    if case == "crooked":
+                        setup["tool_orientation"] = dict(x=1., y=0., z=0., w=0.)
+                bound = self.root / case / "workflow.json"
+                bind_candidate(source, bound, definitions, task_setup_sha256=task_setup_snapshot(setup)[1])
+                graph = json.loads(bound.read_bytes())
+                camera = ApiDepth("https://offline.invalid", robot_id=station)
+                policy = self.policy(station, graph, overhead=camera, perception_mode=MARKER_RGBD, task_setup=setup)
+                state = feedback(station)
+                initial = np.radians(state["left_joints_deg"] + state["right_joints_deg"])
+                events = []
+                policy.interaction_sink = lambda kind, message, **details: events.append(details)
+                self.sent.clear()
+
+                def capture(*args):
+                    return overhead_bundle(report, policy._settled_observation["observed_at"] + .005)
+
+                # Synthetic detections only. The GaP graph and all motion planning, packet
+                # serialization, measured-step correlation and outcome checks are real.
+                lifted = {**marker, "center": {**marker["center"], "z": marker["center"]["z"] + .07}}
+                placed = {**marker, "center": dict(x=.30452, y=-.39481, z=.03345),
+                          "orientation": keyboard["orientation"]}
+                with (patch.object(camera, "read", side_effect=capture),
+                      patch.object(DepthSnapshot, "age", return_value=.05),
+                      patch("blupe_gap.policy.locate_green_marker", side_effect=[marker, marker, marker, lifted, placed]),
+                      patch("blupe_gap.policy.measure_keyboard_surface", return_value=keyboard)):
+                    if expected:
+                        with self.assertRaisesRegex(NodeExecutionError, expected):
+                            self.dispatch(policy, state)
+                        self.assertEqual(self.sent, [])
+                        np.testing.assert_allclose(policy._control.ik.data.qpos[:12], initial, atol=1e-9)
+                    else:
+                        for _ in range(32):
+                            try:
+                                _, state = self.dispatch(policy, state)
+                            except PolicyComplete:
+                                break
+                        else:
+                            self.fail("Marker workflow did not terminate")
+                        self.assertEqual(policy.public_config()["graph_stage"], "graph_complete")
+                        self.assertEqual(events[-1]["placement_step_id"], state["step_id"])
+                        self.assertEqual(camera.read.call_count, 4)
+                        points = [pt for packet in self.sent for pt in packet["waypoints"]]
+                        self.assertEqual([pt["step_id"] for pt in points], list(range(len(points))))
+                        self.assertTrue(all(pt["right_joints_deg"] == state["right_joints_deg"] and
+                                            pt["right_gripper"] == state["right_gripper"] for pt in points))
+                        self.assertEqual(min(pt["left_gripper"] for pt in points), .18)
+                        self.assertEqual(points[-1]["left_gripper"], .55)
+
+    def test_stop_during_route_check_restores_measured_seed(self):
+        station = "robot-ba8413962083809c"
+        policy = self.policy(station, workflow({"read": tool("read_state")}))
+        state = feedback(station)
+        control = policy._control
+        original, _, poses = control.observe(state)
+        origin, rotation = poses[0]
+        setup = {"arm": "left",
+                 "tool_orientation": dict(zip("xyzw", Rotation.from_matrix(rotation).as_quat(), strict=True))}
+        targets = {"approach": origin - control.bases[0] + np.array([.02, 0., 0.])}
+        checks = 0
+
+        def check():
+            nonlocal checks
+            checks += 1
+            if checks == 3:
+                self.assertFalse(np.allclose(control.ik._poses()[0][0], origin))
+                policy.request_stop()
+            policy._check_cancelled()
+
+        with self.assertRaisesRegex(RuntimeError, "stopped"):
+            check_marker_route(control, state, setup, targets, check)
+        np.testing.assert_allclose(control.ik.data.qpos[control.ik.qpos_indices], original)
+        self.assertEqual(self.sent, [])
+
+    def test_reach_summary_cannot_combine_one_arms_height_and_the_others_horizontal_range(self):
+        left = {"centers_in_xy_bounds": True, "marker_top_m": .0129, "vertical_pad_floor_m": .0205}
+        right = {**left, "centers_in_xy_bounds": False, "marker_top_m": .04}
+        reason, message = describe_reach({"left": left, "right": right})
+        self.assertEqual(reason, "below_vertical_reach")
+        self.assertIn("left arm", message)
+        self.assertIn("7.6 mm", message)
+        self.assertEqual(describe_reach({"left": right, "right": right})[0], "horizontal_bounds")
+        right["centers_in_xy_bounds"] = True
+        self.assertEqual(describe_reach({"left": left, "right": right})[0], "missing_grasp")
+
+    def test_keyboard_roll_is_explicit_finite_bounded_and_setup_bound(self):
+        station = "robot-ba8413962083809c"
+        calibration = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_bytes())["calibration_id"]
+        setup = reviewed_setup(station, calibration, arm="left")
+        with self.assertRaises(ValueError):
+            validate_task_setup({**setup, "placement_roll_rad": .1}, robot_id=station, calibration_id=calibration)
+        del setup["box_interior"]
+        setup["placement_surface"] = OVERHEAD_KEYBOARD
+        original = task_setup_snapshot(setup)[1]
+        for roll in (-.5, -.1, 0., .1, .5):
+            rolled = {**setup, "placement_roll_rad": roll}
+            validate_task_setup(rolled, robot_id=station, calibration_id=calibration)
+            self.assertNotEqual(task_setup_snapshot(rolled)[1], original)
+        for roll in (-.50000001, .50000001, None, True, "0", float("nan"), float("inf")):
+            with self.subTest(roll=roll), self.assertRaises(ValueError):
+                validate_task_setup({**setup, "placement_roll_rad": roll}, robot_id=station, calibration_id=calibration)
 
     def test_reviewed_setup_rejects_motion_on_the_other_arm(self):
         station = "yam-1"

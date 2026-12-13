@@ -55,10 +55,17 @@ class CameraSurfaceTaskSetup(_PickAndPlaceSetup):
     placement_surface: Literal["overhead_keyboard"]
 
 
-TaskSetup = BoxTaskSetup | SurfaceTaskSetup | CameraSurfaceTaskSetup
+class RolledKeyboardSetup(CameraSurfaceTaskSetup):
+    placement_roll_rad: float
+
+
+TaskSetup = BoxTaskSetup | SurfaceTaskSetup | CameraSurfaceTaskSetup | RolledKeyboardSetup
 
 
 def _setup_fields(setup):
+    if (isinstance(setup, dict) and setup.get("placement_surface") == OVERHEAD_KEYBOARD
+            and "placement_roll_rad" in setup):
+        return RolledKeyboardSetup.__annotations__
     kind = SurfaceTaskSetup if isinstance(setup, dict) and "placement_surface" in setup else BoxTaskSetup
     return kind.__annotations__
 
@@ -87,7 +94,8 @@ def validate_task_setup(setup: TaskSetup, *, robot_id: str, calibration_id: str)
     smallest_extent = None
     if setup.get("placement_surface") == OVERHEAD_KEYBOARD:
         # The run checks the measured extent before enabling the approach.
-        pass
+        if "placement_roll_rad" in setup:
+            number(setup["placement_roll_rad"], "placement_roll_rad", -.5, .5)
     elif "placement_surface" in setup:
         surface = setup["placement_surface"]
         fields(surface, PlacementSurface.__annotations__)

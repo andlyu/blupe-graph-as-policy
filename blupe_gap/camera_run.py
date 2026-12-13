@@ -73,18 +73,8 @@ class CameraTools:
                 self.halt("setup", "scene_unresolved", f"{exc}. Check the overhead view and run again.")
             except (ValueError, RuntimeError):
                 self.halt("setup", "depth_unavailable", "Depth check failed. Check the top camera and run again.")
-            arms = list(self.scene["arms"].values())
-            if all(arm["below_vertical_reach"] for arm in arms):
-                gap = 1000 * min(arm["vertical_pad_floor_m"] - arm["marker_top_m"] for arm in arms)
-                shortfall = f"about {gap:.0f}" if gap >= 1 else "less than 1"
-                self.halt("setup", "below_vertical_reach",
-                          f"Pen and keyboard found. The pen appears {shortfall} mm too low for a "
-                          "straight-down grasp on either arm. Raise it on a stable surface and run again.")
-            if all(not arm["centers_in_xy_bounds"] for arm in arms):
-                self.halt("setup", "horizontal_bounds",
-                          "Neither arm covers both centers. Bring the pen and keyboard closer together.")
-            self.halt("setup", "missing_grasp",
-                      "Pen and keyboard found. Physical motion needs a verified arm and grasp configuration.")
+            reach = self.scene["reach_check"]
+            self.halt("setup", reach["reason"], "Pen and keyboard found. " + reach["detail"])
         # Never satisfy a motion node with fake feedback, even on a changed route.
         raise RunEnded("No actuator or other tool is available in a camera-only run")
 
@@ -114,7 +104,7 @@ def run_camera_graph(path, robot_id, calibration_id, task, runner, root):
             raise RuntimeError("An unbound task cannot report placement success")
         nodes = json.loads((trace / "dag_trace.json").read_bytes())["nodes"]
         steps = [{field: node[field] for field in ("id", "name", "status", "duration_ms")}
-                 for node in nodes if node["started_at"] > 0]
+                 for node in sorted(nodes, key=lambda n: n["started_at"]) if node["started_at"] > 0]
     meta = json.loads(artifact)["meta"]
     receipt = {
         "run_id": run_id, "runner_name": runner, "model": APPROACH, "execution_mode": "camera_only",

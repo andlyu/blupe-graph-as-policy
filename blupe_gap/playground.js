@@ -22,7 +22,7 @@ window.yamApplication = {
         'Your name is public with this camera run. No arm movement or queue entry.';
       $('emailHelp').textContent = 'Optional. Your email stays in this browser for camera runs.';
       document.querySelector('label[for="email"]').textContent = 'Email (optional)';
-      status.textContent = 'Live camera only · Run checks the pen and keyboard before any arm movement.';
+      status.textContent = 'Live camera only · Run checks the marker and keyboard. This mode cannot move the arms.';
     }
     $('emailRunVideo').checked = false;
     $('emailRunVideo').closest('.runVideoEmailSetting').hidden = true;
@@ -48,18 +48,9 @@ window.yamApplication = {
       result.textContent = 'Reading color and depth from the top camera. This check sends no motion.';
       try {
         const check = await api('/api/marker-scene', {});
-        const arms = Object.values(check.arms);
-        const low = arms.every(arm => arm.below_vertical_reach);
-        const outside = arms.every(arm => !arm.centers_in_xy_bounds);
         const time = new Date(check.captured_at * 1000).toLocaleTimeString();
-        const gap = Math.min(...arms.map(arm => (arm.vertical_pad_floor_m - arm.marker_top_m) * 1000));
-        const height = gap < 1 ? 'less than 1' : 'about ' + Math.round(gap);
-        const detail = low
-          ? `The pen appears ${height} mm below straight-down grip range on both arms. Raise it on a stable surface.`
-          : outside ? 'Neither arm covers both centers in the horizontal plane.'
-          : 'Height alone cannot confirm a safe grasp. The arm path still needs review.';
-        result.dataset.warn = String(low || outside);
-        result.textContent = `${time} · Pen and keyboard found. ${detail} Camera estimate only.`;
+        result.dataset.warn = String(check.reach_check.reason !== 'missing_grasp');
+        result.textContent = `${time} · Pen and keyboard found. ${check.reach_check.detail} Camera estimate only.`;
       } catch (error) {
         result.dataset.warn = 'true';
         result.textContent = error.message;
@@ -77,7 +68,7 @@ window.yamApplication = {
     try {
       const run = await api('/api/marker-run', {runner_name: $('runnerName').value.trim()});
       const step = run.stop.node === 'capture_initial' ? 'camera capture' : 'grasp check';
-      status.textContent = `${run.model} · ${run.runner_name} · Stopped at ${step}. ${run.stop.detail} No arm movement. `;
+      status.textContent = `${run.model} · ${run.runner_name} · Camera only · Stopped at ${step}. ${run.stop.detail} No arm movement. `;
       const link = document.createElement('a');
       link.href = '/api/marker-runs/' + encodeURIComponent(run.run_id);
       link.target = '_blank';
