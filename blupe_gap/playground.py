@@ -16,6 +16,7 @@ from remote_yam.roboharness_replay import API as PUBLIC_CAMERA_ORIGIN, PublicCam
 
 from . import APPROACH, PROVIDER
 from .policy import GraphAsPolicy
+from .task_setup import TaskSetup, validate_task_setup
 from .transport import GaPSessionAPI
 
 
@@ -66,7 +67,7 @@ def _native_script() -> bytes:
 class GaPPlayground(HostedRunner):
     def __init__(self, *, workflow_path: Path, task: str, calibration_id: str,
                  underlying_models: dict, session_api: str, robot_id: str,
-                 state_root: Path, reference_perception=None, **kwargs):
+                 state_root: Path, reference_perception=None, task_setup: TaskSetup | None = None, **kwargs):
         parsed = urlsplit(session_api)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
                 or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
@@ -74,7 +75,10 @@ class GaPPlayground(HostedRunner):
             raise ValueError("A supported BluPe YAM station and session backend are required")
         if not workflow_path.is_file() or not task.strip() or not calibration_id:
             raise ValueError("Configure the reviewed workflow, task and station calibration")
+        if task_setup is not None:
+            validate_task_setup(task_setup, robot_id=robot_id, calibration_id=calibration_id)
         self.workflow_path = workflow_path
+        self.task_setup = task_setup
         self.task_prompt = task.strip()
         self.calibration_id = calibration_id
         self.underlying_models = underlying_models.copy()
@@ -146,10 +150,11 @@ class GaPPlayground(HostedRunner):
                 workflow_path=self.workflow_path, recording_root=directory,
                 robot_id=self.robot_id, calibration_report=report, calibration_id=self.calibration_id,
                 underlying_models=self.underlying_models, overhead=depth,
-                reference_perception=self.reference_perception,
+                reference_perception=self.reference_perception, task_setup=self.task_setup,
             )
         except (ValueError, RuntimeError, OSError, PipelineError) as exc:
-            raise RequestError(503, "Graph-as-Policy needs a valid workflow and station calibration.") from exc
+            raise RequestError(503, "Graph-as-Policy needs a valid workflow and station calibration. "
+                                    "Check the reviewed task setup if configured.") from exc
         finally:
             depth.connection.close()
 

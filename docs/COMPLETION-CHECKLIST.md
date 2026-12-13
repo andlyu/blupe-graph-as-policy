@@ -501,6 +501,9 @@ before any completion claim.
   wires the pinned perception recipe into the runner as a named tool.
   The [offline authoring check](CONTROL-PREFLIGHT.md#tool-only-graph-authoring)
   verifies the generation candidate's handoff to the runner.
+  The [reviewed setup format](../README.md#supply-reviewed-pick-and-place-measurements)
+  defines the calibrated measurements the graph needs. The actual scene
+  measurements remain due.
 - Model verification and run provenance (current availability/capability and
   compatibility checks, official sources/check date, run references, requested
   versus actually resolved identifiers, unresolved aliases and website evidence):

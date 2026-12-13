@@ -30,6 +30,7 @@ from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
 from .reference_perception import ReferencePerception, ReferencePerceptionUnavailable, reference_camera
+from .task_setup import TaskSetup, task_setup_snapshot, validate_task_setup
 from .workflow import execute_workflow, prepare_workflow
 
 
@@ -157,7 +158,7 @@ class GraphAsPolicy(ProgramPacketBridge):
     def __init__(self, *, workflow_path: Path, recording_root: Path,
                  robot_id: str, calibration_report: dict, calibration_id: str,
                  underlying_models: dict | None = None, overhead: ApiDepth | None = None,
-                 reference_perception: ReferencePerception | None = None):
+                 reference_perception: ReferencePerception | None = None, task_setup: TaskSetup | None = None):
         self._init_packet_bridge()
         self._stop = Event()
         self._finished = Event()
@@ -173,6 +174,10 @@ class GraphAsPolicy(ProgramPacketBridge):
         self._stage = "waiting_for_home"
         self._control = station_control(robot_id, calibration_report, calibration_id)
         self._calibration_id = calibration_id
+        self._task_setup = deepcopy(task_setup)
+        self._task_setup_sha256 = None
+        if self._task_setup is not None:
+            validate_task_setup(self._task_setup, robot_id=robot_id, calibration_id=calibration_id)
         self._underlying_models = deepcopy(underlying_models or {})
         self.runner_name = None
         self.execution_mode = None
@@ -186,6 +191,7 @@ class GraphAsPolicy(ProgramPacketBridge):
             self._overhead_calibration = deepcopy(calibration_report)
         self.registry = yam_tools(
             self, overhead=overhead is not None, reference=reference_perception is not None,
+            task_setup=self._task_setup is not None,
         )
         if workflow_path.name != "workflow.json":
             raise ValueError("A GaP artifact must be named workflow.json")
@@ -193,7 +199,11 @@ class GraphAsPolicy(ProgramPacketBridge):
         snapshot = self._recordings / "input" / "workflow.json"
         snapshot.parent.mkdir(parents=True, mode=0o700)
         snapshot.write_bytes(artifact)
-        self._workflow = prepare_workflow(snapshot, self.registry)
+        if self._task_setup is not None:
+            task_artifact, self._task_setup_sha256 = task_setup_snapshot(self._task_setup)
+        self._workflow = prepare_workflow(snapshot, self.registry, task_setup_sha256=self._task_setup_sha256)
+        if self._task_setup is not None:
+            snapshot.with_name("task-setup.json").write_bytes(task_artifact)
         self._workflow_sha256 = hashlib.sha256(artifact).hexdigest()
 
     def _report(self, stage, message, **details):
@@ -210,6 +220,7 @@ class GraphAsPolicy(ProgramPacketBridge):
             "execution": "physical",
             "calibration_id": self._calibration_id,
             "workflow_sha256": self._workflow_sha256,
+            **({"task_setup_sha256": self._task_setup_sha256} if self._task_setup_sha256 else {}),
             "underlying_models": deepcopy(self._underlying_models),
             "runner_name": self.runner_name,
             "execution_mode": self.execution_mode,
@@ -258,6 +269,12 @@ class GraphAsPolicy(ProgramPacketBridge):
 
     def read_state(self) -> YAMState:
         return self._state(self._fresh_state())
+
+    def read_task_setup(self) -> TaskSetup:
+        self._check_cancelled()
+        if self._task_setup is None:
+            raise ValueError("Configure reviewed task measurements before starting the workflow")
+        return deepcopy(self._task_setup)
 
     def plan_pose_step(self, arm: str, target_position_m: Vec3, offset_m: list[float] | None = None,
                        target_orientation: Quaternion | None = None) -> PoseStep:
@@ -459,6 +476,8 @@ class GraphAsPolicy(ProgramPacketBridge):
 
     def _send(self, command):
         try:
+            if self._task_setup is not None and command["arm"] != self._task_setup["arm"]:
+                raise InputRejected("Motion must use the reviewed task arm; no motion sent")
             observation = self._fresh_state()
             packet = self._control.build(command, observation, observation["step_id"])
         except InputRejected as exc:
@@ -554,7 +573,8 @@ class GraphAsPolicy(ProgramPacketBridge):
         raise RunEnded(self._failure)
 
 
-def yam_tools(policy: GraphAsPolicy | None = None, *, overhead: bool, reference: bool) -> ToolRegistry:
+def yam_tools(policy: GraphAsPolicy | None = None, *, overhead: bool, reference: bool,
+              task_setup: bool = False) -> ToolRegistry:
     """Register live implementations or schema-only descriptors for authoring."""
     tools = {
         "read_state": "Read fresh settled dual-arm YAM state in calibrated arm frames.",
@@ -562,6 +582,8 @@ def yam_tools(policy: GraphAsPolicy | None = None, *, overhead: bool, reference:
         "adjust_pose": "Adjust one YAM tool by at most 0.10 m and 0.5 rad.",
         "set_gripper": "Set one normalized YAM gripper fraction from 0 to 1.",
     }
+    if task_setup:
+        tools["read_task_setup"] = "Read the operator-reviewed pick-and-place geometry and tolerances."
     if overhead:
         tools["capture_overhead_rgbd"] = "Capture a fresh paired RGB-D frame after settled motion."
         tools["project_overhead_pixel"] = "Measure an overhead surface point in one YAM arm base."

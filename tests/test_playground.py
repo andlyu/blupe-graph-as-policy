@@ -16,8 +16,9 @@ from remote_yam.submission_log import LoggedEvents
 from blupe_gap import APPROACH, PROVIDER
 from blupe_gap.__main__ import main, read_config
 from blupe_gap.playground import GaPPlayground
+from blupe_gap.task_setup import task_setup_snapshot
 
-from test_control_contract import FIXTURES, tool, workflow
+from test_control_contract import FIXTURES, reviewed_setup, tool, workflow
 
 
 ORIGIN = "https://gap.invalid"
@@ -188,6 +189,35 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 503)
         self.assertIn(b"valid workflow and station calibration", result)
         read.assert_called_once_with("/calibration", 256_000)
+        admission.assert_not_called()
+        recorder.assert_not_called()
+        self.wire.assert_not_called()
+
+    async def test_invalid_or_changed_reviewed_task_setup_never_reaches_the_queue(self):
+        setup_file = self.root / "task-setup.json"
+        setup = reviewed_setup(self.config["robot_id"], self.config["calibration_id"])
+        self.config_path.write_text(json.dumps({**self.config, "task_setup_path": setup_file.name}))
+        setup_file.write_text(json.dumps({**setup, "tool_orientation": {"w": 0, "x": 0, "y": 0, "z": 0}}))
+        with self.assertRaisesRegex(ValueError, "unit quaternion"):
+            read_config(self.config_path)
+        setup_file.write_text(json.dumps({**setup, "calibration_id": "other-calibration"}))
+        with self.assertRaisesRegex(ValueError, "must match the configured station"):
+            GaPPlayground(**read_config(self.config_path), hardware_control=True)
+
+        graph = workflow({"setup": tool("read_task_setup")})
+        graph["meta"] = {"task_setup_sha256": task_setup_snapshot(setup)[1]}
+        self.workflow_path.write_text(json.dumps(graph))
+        setup_file.write_text(json.dumps({**setup, "minimum_lift_m": .03}))
+        self.app = GaPPlayground(**read_config(self.config_path), hardware_control=True)
+        self.addCleanup(shutil.rmtree, self.app.root, True)
+        await self.connect()
+        visitor = next(iter(self.app.visitors.values()))
+        with (patch.object(self.app.replays, "ready", return_value=True),
+              patch.object(self.app.replays, "start") as recorder,
+              patch("blupe_gap.playground.ApiDepth.read", return_value=self.calibration),
+              patch.object(visitor.controller, "join_and_run") as admission):
+            status, _, body = await self.request("POST", "/api/run", payload=self.payload())
+        self.assertEqual(status, 503, body)
         admission.assert_not_called()
         recorder.assert_not_called()
         self.wire.assert_not_called()

@@ -29,6 +29,7 @@ To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT`, `B
 | GaP node tool | Inputs and result |
 | --- | --- |
 | `yam.read_state` | Reads fresh, settled feedback for both arms. Returns positions in metres and rotation matrices in each arm's calibrated base frame, gripper fractions, and the matched cursor. |
+| `yam.read_task_setup` | With a reviewed task setup installed, reads typed station measurements for one arm and one pick-and-place scene. |
 | `yam.capture_overhead_rgbd` | Reads the fixed overhead camera's calibrated, aligned RGB and optical depth pair. Returns an opaque frame ID, source timestamp in Unix seconds, calibration ID, and image dimensions in pixels. |
 | `yam.project_overhead_pixel` | Requires the current `frame_id`, integer pixel coordinates `u`, `v` measured from the upper left, and `arm` (`left` or `right`). Returns a measured surface point in the selected arm's base frame in metres, along with optical depth and patch quality. |
 | `yam.locate_overhead_object` | With the reference stack enabled, takes the current `frame_id`, `arm` and a named `object_name`. Returns a detection ID, an oriented 3D box in the selected arm's base frame, and the capture timestamp. The box contains metre-valued center and half-extents and a scalar-first quaternion. |
@@ -55,7 +56,7 @@ bash tools/run.sh -m blupe_gap.author catalog
 bash tools/run.sh -m blupe_gap.author validate /path/to/workflow.json
 ```
 
-For generation, install the [Vertex dependencies](requirements-codegen.txt) in the Python environment and configure Google Application Default Credentials for an authorized Vertex-enabled project. Both roles default to Gemini 3.1 Flash-Lite in the global location. The task file supplies the reviewed station, arm, scene, TCP geometry and outcome checks.
+For generation, install the [Vertex dependencies](requirements-codegen.txt) in the Python environment and configure Google Application Default Credentials for an authorized Vertex-enabled project. Both authoring roles default to Gemini 3.1 Flash-Lite in the global location. The task file describes the reviewed station, scene and intended task. Supply optional measured pick-and-place geometry through `--task-setup` as described below.
 
 ```sh
 python -m pip install -r requirements-codegen.txt
@@ -66,6 +67,23 @@ bash tools/run.sh -m blupe_gap.author generate \
 ```
 
 The default path uses GaP's Vertex completion client with Application Default Credentials. Pass `--gcloud` to use the configured Google CLI identity for authoring. This path records the provider-reported model version for the coordinator and every subgraph. Use `--max-subgraphs` to limit how many subgraphs the coordinator can delegate. With `--gcloud`, the author makes one attempt for the coordinator and one for each approved subgraph. The command prints the resulting artifact's SHA-256. Review the candidate against the actual task and station before installing it as the playground's configured workflow.
+
+### Supply reviewed pick-and-place measurements
+
+Pass `--task-setup /path/to/task-setup.json` to the authoring `catalog`, `generate` and `validate` commands when the graph uses the measured pick-and-place setup. Set `task_setup_path` in the playground configuration to the same file. Generation supplies typed references to the authoring model and keeps the values in the runner. The hash of the setup travels with the candidate. The runner checks the hash and station calibration before queue entry and records a copy in the run artifact. Motion is restricted to the arm specified in the setup.
+
+Use these fields in one JSON object. Measure geometry in the selected arm's calibrated base frame.
+
+| Fields | What to record |
+| --- | --- |
+| `robot_id`, `calibration_id`, `arm`, `object_name` | Registered station, exact calibration identifier, `left` or `right`, and a visual description of the block. |
+| `approach_offset_m`, `grasp_offset_m`, `lift_offset_m` | Three-component offsets in metres from the initial detected block center to the desired tool position at each stage. |
+| `tool_orientation` | One reviewed `{w,x,y,z}` unit quaternion for the commanded tool pose throughout the task. |
+| `box_interior` | The stationary receiving box's usable volume. Supply `center` and positive half-`extent` as `{x,y,z}` in metres, and `orientation` as a unit quaternion. |
+| `release_offset_m`, `withdraw_offset_m` | Three-component offsets in metres from the interior center to the tool position for release and withdrawal. |
+| `closed_fraction`, `open_fraction`, `maximum_closed_fraction`, `minimum_open_fraction` | Commands and corresponding observation thresholds on the gripper's [0, 1] normalized scale. |
+| `minimum_lift_m`, `maximum_tracking_error_m`, `maximum_grasp_hand_distance_m` | Minimum measured lift, maximum difference between hand and block translation, and maximum separation of the hand and the grasped block in metres. |
+| `minimum_margin_m`, `minimum_placement_hand_distance_m` | Minimum clearance from the observed block envelope to the interior boundary and minimum distance from the hand after withdrawal, in metres. |
 
 Use the Vertex diagnostic to verify both configured model roles on an authorized project. It sends one short text request and one generated color image. Its receipts record the provider-reported model version and the result of each check. Pass `--gcloud` to use the configured Google CLI identity for the diagnostic, or use Application Default Credentials.
 
@@ -97,7 +115,8 @@ The reference tool uses the upstream `perceiving-objects` recipe with a single r
 | `session_api` | The authorized HTTPS BluPe queue and run backend origin. |
 | `robot_id`, `calibration_id` | The selected, registered YAM station and its reviewed calibration identifier. |
 | `task`, `workflow_path` | The reviewed prompt and path to its tool-only GaP `workflow.json`. |
+| `task_setup_path` | Optional path to the station measurements bound to the candidate. |
 | `state_root` | A persistent, private directory for metadata and captured replay files. The browser sees public replay results through the native routes. |
 | `underlying_models` | Public provenance for graph generation and perception. Include selected and resolved model or checkpoint identifiers and relevant inference settings. Keep credentials out of this object. |
 
-Paths can be relative to the operator configuration file. Verify the preflight and station requirements in the [integration checklist](docs/COMPLETION-CHECKLIST.md) before allowing a physical launch. The Robo-house evaluation uses Gemini 3.1 Flash-Lite graph generation and GaP's reference perception stack. Live model access, the generated workflow and physical verification are pending.
+Paths can be relative to the operator configuration file. Verify the preflight and station requirements in the [integration checklist](docs/COMPLETION-CHECKLIST.md) before allowing a physical launch. Vertex probes for Gemini 3.1 Flash-Lite and the reference stack's Gemini 3.1 Pro Preview vision model passed. A surveyed station setup, the generated workflow, deployed perception and physical verification are pending.

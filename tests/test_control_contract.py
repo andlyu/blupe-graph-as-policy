@@ -31,6 +31,7 @@ from remote_yam.providers import PolicyComplete
 from blupe_gap.author import MODEL, REGION, main as author_main, tool_catalog, write_candidate
 from blupe_gap.policy import GraphAsPolicy, yam_tools
 from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
+from blupe_gap.task_setup import task_setup_snapshot
 from blupe_gap.transport import GaPSessionAPI
 
 FIXTURES = Path(__file__).resolve().parents[1] / ".deps/blupe/codex-runner/tests/fixtures"
@@ -61,6 +62,24 @@ def workflow(nodes):
         "version": 3,
         "nodes": {**nodes, "done": {"type": "end", "status": "success"}},
         "edges": list(map(list, zip(["START", *names], [*names, "done"]))),
+    }
+
+
+def reviewed_setup(station, calibration, *, arm="right", interior=None):
+    # Synthetic numbers for offline contract tests only.
+    identity = {"w": 1., "x": 0., "y": 0., "z": 0.}
+    return {
+        "robot_id": station, "calibration_id": calibration, "arm": arm, "object_name": "synthetic block",
+        "approach_offset_m": [0., 0., .06], "grasp_offset_m": [0., 0., .02],
+        "lift_offset_m": [0., 0., .06], "tool_orientation": identity, "closed_fraction": .3,
+        "minimum_lift_m": .025, "maximum_tracking_error_m": .008,
+        "maximum_grasp_hand_distance_m": .04, "maximum_closed_fraction": .5,
+        "box_interior": interior or {
+            "center": {"x": .3, "y": .2, "z": .15}, "extent": {"x": .04, "y": .03, "z": .02},
+            "orientation": identity,
+        },
+        "release_offset_m": [0., 0., .03], "withdraw_offset_m": [0., 0., .08], "open_fraction": 1.,
+        "minimum_margin_m": .004, "minimum_open_fraction": .85, "minimum_placement_hand_distance_m": .025,
     }
 
 
@@ -128,7 +147,7 @@ class ControlContract(unittest.TestCase):
         self.addCleanup(network.stop)
         self._policy_cleanup = self.enterContext(ExitStack())
 
-    def policy(self, station, graph, *, overhead=None, reference_perception=None, **report_changes):
+    def policy(self, station, graph, *, overhead=None, reference_perception=None, task_setup=None, **report_changes):
         # Every fixture uses one policy at a time. Release the previous worker
         # and collect its tool bindings before loading another MuJoCo model.
         self._policy_cleanup.close()
@@ -150,7 +169,7 @@ class ControlContract(unittest.TestCase):
         policy = GraphAsPolicy(
             workflow_path=self.workflow_path, recording_root=self.root,
             robot_id=station, calibration_report=report, calibration_id=expected_calibration,
-            overhead=overhead, reference_perception=reference_perception,
+            overhead=overhead, reference_perception=reference_perception, task_setup=task_setup,
         )
 
         def stop_and_join():
@@ -292,9 +311,18 @@ class ControlContract(unittest.TestCase):
             context.__exit__ = Mock(return_value=False)
             return context
 
+        station = "robot-ba8413962083809c"
+        calibration_id = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_text())["calibration_id"]
+        setup = reviewed_setup(station, calibration_id)
+        setup_artifact, setup_sha256 = task_setup_snapshot(setup)
+        setup_file = self.root / "task-setup.json"
+        setup_file.write_bytes(setup_artifact)
         cli_output = self.root / "gcloud/workflow.json"
-        cli_args = argv[:-1] + [str(cli_output), "--gcloud", "--max-subgraphs", "1"]
-        transport = Mock(side_effect=[vertex_response(topology), vertex_response(subgraph)])
+        cli_args = argv[:-1] + [str(cli_output), "--gcloud", "--max-subgraphs", "1", "--task-setup", str(setup_file)]
+        setup_subgraph = {**subgraph,
+                          "nodes": {"setup": tool("read_task_setup"), **subgraph["nodes"]},
+                          "edges": [["START", "setup"], ["setup", "read"], *subgraph["edges"][1:]]}
+        transport = Mock(side_effect=[vertex_response(topology), vertex_response(setup_subgraph)])
         with (patch("sys.argv", cli_args),
               patch("blupe_gap.author.google_cli_token", return_value="fixture-token") as token,
               patch("blupe_gap.vertex.urlopen", transport), redirect_stdout(io.StringIO())):
@@ -309,10 +337,14 @@ class ControlContract(unittest.TestCase):
             self.assertEqual(request.get_header("Authorization"), "Bearer fixture-token")
             payload = json.loads(request.data)
             self.assertEqual(payload["generationConfig"]["responseMimeType"], "application/json")
-            self.assertIn('"yam.locate_overhead_object"', payload["systemInstruction"]["parts"][0]["text"])
+            system = payload["systemInstruction"]["parts"][0]["text"]
+            self.assertIn('"yam.read_task_setup"', system)
+            self.assertIn('"yam.locate_overhead_object"', system)
+            self.assertNotIn(setup["object_name"], json.dumps(payload))
         cli_candidate = json.loads(cli_output.read_text())
         self.assertEqual(json.loads(cli_candidate["meta"]["authoring_model_resolutions"]),
                          {"coordinator": MODEL, "subgraphs": {"sense": MODEL}})
+        self.assertEqual(cli_candidate["meta"]["task_setup_sha256"], setup_sha256)
 
         rejected = self.root / "rejected/workflow.json"
         wrong_version = vertex_response(topology, "fixture-other-model")
@@ -326,11 +358,12 @@ class ControlContract(unittest.TestCase):
             self.assertFalse(rejected.exists())
             self.assertEqual(rejected_transport.call_count, 1)
 
-        station = "robot-ba8413962083809c"
         policy = self.policy(station, cli_candidate,
+                             task_setup=setup,
                              overhead=ApiDepth("https://offline.invalid", robot_id=station),
                              reference_perception=Mock(spec=ReferencePerception))
-        self.assertEqual(tool_catalog(registry), tool_catalog(policy.registry))
+        self.assertEqual(tool_catalog(yam_tools(overhead=True, reference=True, task_setup=True)),
+                         tool_catalog(policy.registry))
         self.complete(policy, feedback(station))
         self.assertEqual(self.sent, [])
 
@@ -786,6 +819,7 @@ class ControlContract(unittest.TestCase):
         arm = "right"
         baseline = self.policy(station, workflow({"read": tool("read_state")}))
         hand = np.asarray(baseline._control.pose_summary(feedback(station))[arm]["position_m"])
+        calibration_id = baseline.public_config()["calibration_id"]
         del baseline
         start_center = hand + [0., 0., -.02]
         box_center = hand + [0., .02, .015]
@@ -802,13 +836,18 @@ class ControlContract(unittest.TestCase):
             "extent": {"x": .028, "y": .025, "z": .025},
             "orientation": dict(zip("xyzw", interior_rotation.as_quat().tolist())),
         }
+        setup = reviewed_setup(station, calibration_id, arm=arm, interior=interior)
+        setup_artifact, setup_sha256 = task_setup_snapshot(setup)
+
+        def reviewed(field):
+            return {"$ref": f"setup.{field}"}
 
         def detect(frame):
-            return tool("locate_overhead_object", arm=arm, object_name="block",
+            return tool("locate_overhead_object", arm=reviewed("arm"), object_name=reviewed("object_name"),
                         frame_id={"$ref": f"{frame}.frame_id"})
 
         def translate(delta):
-            return tool("adjust_pose", arm=arm, delta_m=delta, rotation_vector_rad=[0., 0., 0.])
+            return tool("adjust_pose", arm=reviewed("arm"), delta_m=delta, rotation_vector_rad=[0., 0., 0.])
 
         for case, n_packets in (("success", 5), ("empty grasp", 2), ("outside interior", 5), ("stale", 6)):
             with self.subTest(case=case):
@@ -818,25 +857,34 @@ class ControlContract(unittest.TestCase):
                 mock_stack.locate.side_effect = [box(start_center), box(lifted_center), box(post_center)]
                 camera = ApiDepth("https://offline.invalid", robot_id=station)
                 graph = workflow({
+                    "setup": tool("read_task_setup"),
                     "begin": tool("capture_overhead_rgbd"), "before": detect("begin"),
-                    "close": tool("set_gripper", arm=arm, fraction=.3),
+                    "grasp_plan": tool("plan_pose_step", arm=reviewed("arm"),
+                                       target_position_m={"$ref": "before.obb.center"},
+                                       offset_m=reviewed("grasp_offset_m"),
+                                       target_orientation=reviewed("tool_orientation")),
+                    "close": tool("set_gripper", arm=reviewed("arm"), fraction=reviewed("closed_fraction")),
                     "lift": translate([0., 0., .04]),
                     "after_lift": tool("capture_overhead_rgbd"), "lifted": detect("after_lift"),
                     "grasp_evidence": tool("verify_grasp", before_detection_id={"$ref": "before.detection_id"},
-                                           lifted_detection_id={"$ref": "lifted.detection_id"}, minimum_lift_m=.025,
-                                           maximum_tracking_error_m=.008, maximum_hand_distance_m=.04,
-                                           maximum_closed_fraction=.50),
+                                           lifted_detection_id={"$ref": "lifted.detection_id"},
+                                           minimum_lift_m=reviewed("minimum_lift_m"),
+                                           maximum_tracking_error_m=reviewed("maximum_tracking_error_m"),
+                                           maximum_hand_distance_m=reviewed("maximum_grasp_hand_distance_m"),
+                                           maximum_closed_fraction=reviewed("maximum_closed_fraction")),
                     "transfer": translate([0., .02, 0.]),
-                    "release": tool("set_gripper", arm=arm, fraction=1.),
+                    "release": tool("set_gripper", arm=reviewed("arm"), fraction=reviewed("open_fraction")),
                     "withdraw": translate([0., 0., .025]),
                     "after_release": tool("capture_overhead_rgbd"), "released": detect("after_release"),
                     **({"move_after_capture": translate([.005, 0., 0.])} if case == "stale" else {}),
                     "placement_evidence": tool(
                         "verify_placement", grasp_detection_id={"$ref": "lifted.detection_id"},
                         released_detection_id={"$ref": "released.detection_id"},
-                        box_interior=interior, minimum_margin_m=.004, minimum_open_fraction=.85,
-                        minimum_hand_distance_m=.025),
+                        box_interior=reviewed("box_interior"), minimum_margin_m=reviewed("minimum_margin_m"),
+                        minimum_open_fraction=reviewed("minimum_open_fraction"),
+                        minimum_hand_distance_m=reviewed("minimum_placement_hand_distance_m")),
                 })
+                graph["meta"] = {"task_setup_sha256": setup_sha256}
                 graph["nodes"]["abort"] = {"type": "end", "status": "failure"}
                 graph["edges"] = [edge for edge in graph["edges"]
                                   if edge[0] not in ("grasp_evidence", "placement_evidence")]
@@ -846,7 +894,10 @@ class ControlContract(unittest.TestCase):
                     "placement_evidence": {"router_field": "route", "mapping": {"verified": "done",
                                                                               "not_verified": "abort"}},
                 }
-                policy = self.policy(station, graph, overhead=camera, reference_perception=mock_stack)
+                policy = self.policy(station, graph, overhead=camera, reference_perception=mock_stack,
+                                     task_setup=setup)
+                self.assertEqual(policy.public_config()["task_setup_sha256"], setup_sha256)
+                self.assertEqual((policy._recordings / "input/task-setup.json").read_bytes(), setup_artifact)
 
                 def capture(*args):
                     settled_at = policy._settled_observation["observed_at"]
@@ -868,6 +919,8 @@ class ControlContract(unittest.TestCase):
                             self.dispatch(policy, state)
                 self.assertEqual(len(self.sent), n_packets)
                 path = policy._recordings / "gap-trace/node_data"
+                plan = json.loads((path / "grasp_plan/output.json").read_text())
+                self.assertAlmostEqual(plan["position_error_m"], 0.)
                 grasp = json.loads((path / "grasp_evidence/output.json").read_text())
                 self.assertEqual(grasp["verified"], case != "empty grasp")
                 if case in ("success", "outside interior"):
@@ -875,6 +928,17 @@ class ControlContract(unittest.TestCase):
                     self.assertEqual(placed["verified"], case == "success")
                     if case == "outside interior":
                         self.assertLess(placed["interior_margin_m"], 0)
+
+    def test_reviewed_setup_rejects_motion_on_the_other_arm(self):
+        station = "yam-1"
+        calibration_id = json.loads((FIXTURES / "roboharness-yam1-calibration.json").read_text())["calibration_id"]
+        setup = reviewed_setup(station, calibration_id, arm="right")
+        graph = workflow({"setup": tool("read_task_setup"),
+                          "move": tool("set_gripper", arm="left", fraction=.3)})
+        policy = self.policy(station, graph, task_setup=setup)
+        with self.assertRaisesRegex(NodeExecutionError, "must use the reviewed task arm"):
+            self.dispatch(policy, feedback(station))
+        self.assertEqual(self.sent, [])
 
     def test_requires_fresh_admitted_matched_home_and_calibration(self):
         for station in STATIONS:

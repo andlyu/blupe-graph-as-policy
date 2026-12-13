@@ -14,6 +14,7 @@ from gap_core.errors import GraphValidationError
 
 from . import GRAPH_GENERATION_MODEL, VERTEX_LOCATION
 from .policy import yam_tools
+from .task_setup import load_task_setup, task_setup_snapshot
 from .vertex import bearer_headers, error_fields, google_cli_token, model_version, response_text, send
 from .workflow import prepare_workflow
 
@@ -68,6 +69,19 @@ Adapt node names and topology to the task. Cross-subgraph outputs must have the
 same names and types as the receiving inputs and be on their execution path.
 """
 
+REVIEWED_SETUP = """Start by reading yam.read_task_setup. Use its arm and
+object_name for motion and detections. Approach, grasp and lift use the original
+pre-close detected obb.center with the corresponding offset_m output from the
+setup. Release and withdrawal use box_interior.center with release_offset_m or
+withdraw_offset_m. Offsets are expressed in the selected arm base. Use
+tool_orientation for these planned goals. Use the setup's closed_fraction and
+open_fraction for gripper commands. Feed the setup's values to the verification
+tools. maximum_grasp_hand_distance_m maps to maximum_hand_distance_m in
+verify_grasp. minimum_placement_hand_distance_m maps to minimum_hand_distance_m
+in verify_placement. Pass needed values across subgraphs as typed outputs and
+inputs. Use tool output references for these measurements and tolerances.
+"""
+
 SUBGRAPH = """Implement the requested contract as a GaP v3 SubgraphDef JSON
 object with "skill", "inputs", "outputs", "nodes", "edges", "conditional_edges",
 "exit" and "on_error". Keep the promised input types and exit names. Bind outputs
@@ -116,7 +130,8 @@ def _contract(spec: dict) -> tuple[dict, dict, list, str]:
 async def compose(task: str, registry, complete, *, model: str, region: str,
                   max_subgraphs: int = MAX_SUBGRAPHS) -> dict:
     catalog = json.dumps(tool_catalog(registry), indent=2, allow_nan=False)
-    context = f"{CONTRACT}\nYAM tool catalog:\n{catalog}\n"
+    setup = REVIEWED_SETUP if "yam.read_task_setup" in registry else ""
+    context = f"{CONTRACT}\n{setup}\nYAM tool catalog:\n{catalog}\n"
     topology = await _ask(complete, context + COORDINATOR, task)
     if not {"nodes", "edges", "subgraphs"}.issubset(topology):
         raise ValueError("The coordinator must return nodes, edges, and subgraph contracts")
@@ -185,7 +200,7 @@ async def _recorded_completion(request, requested_model, model_receipts, *, syst
     return raw
 
 
-def write_candidate(output: Path, candidate: dict, registry) -> str:
+def write_candidate(output: Path, candidate: dict, registry, *, task_setup_sha256: str | None = None) -> str:
     if output.name != "workflow.json":
         raise ValueError("Set --output to a new workflow.json path")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -193,7 +208,7 @@ def write_candidate(output: Path, candidate: dict, registry) -> str:
     with TemporaryDirectory(dir=output.parent) as scratch:
         pending = Path(scratch) / "workflow.json"
         pending.write_bytes(artifact)
-        prepare_workflow(pending, registry)
+        prepare_workflow(pending, registry, task_setup_sha256=task_setup_sha256)
         os.link(pending, output)
     return hashlib.sha256(artifact).hexdigest()
 
@@ -201,7 +216,7 @@ def write_candidate(output: Path, candidate: dict, registry) -> str:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("catalog", help="Show the registered tool schemas offline")
+    catalog = actions.add_parser("catalog", help="Show the registered tool schemas offline")
     validate = actions.add_parser("validate", help="Check a workflow with the BluPe launch validator")
     validate.add_argument("workflow", type=Path)
     generate = actions.add_parser("generate", help="Compose a candidate through the selected Vertex model")
@@ -214,14 +229,17 @@ def main():
                           help="Use the configured Google CLI identity and retain response model versions")
     generate.add_argument("--max-subgraphs", type=int, default=MAX_SUBGRAPHS,
                           help="Bound the number of model-authored subgraphs")
+    for action in (catalog, validate, generate):
+        action.add_argument("--task-setup", type=Path, help="Operator-reviewed station measurements")
     args = parser.parse_args()
-    registry = yam_tools(overhead=True, reference=True)
 
     try:
+        setup_sha256 = task_setup_snapshot(load_task_setup(args.task_setup))[1] if args.task_setup else None
+        registry = yam_tools(overhead=True, reference=True, task_setup=setup_sha256 is not None)
         if args.action == "catalog":
             print(json.dumps(tool_catalog(registry), indent=2))
         elif args.action == "validate":
-            prepare_workflow(args.workflow, registry)
+            prepare_workflow(args.workflow, registry, task_setup_sha256=setup_sha256)
             print(f"Validated {args.workflow}")
         else:
             if args.output.name != "workflow.json" or args.output.exists():
@@ -254,7 +272,9 @@ def main():
                     "coordinator": model_receipts[0],
                     "subgraphs": dict(zip(candidate["subgraphs"], model_receipts[1:], strict=True)),
                 }, sort_keys=True)
-            checksum = write_candidate(args.output, candidate, registry)
+            if setup_sha256 is not None:
+                candidate["meta"]["task_setup_sha256"] = setup_sha256
+            checksum = write_candidate(args.output, candidate, registry, task_setup_sha256=setup_sha256)
             print(f"Validated candidate {args.output}\nSHA-256 {checksum}")
     except ModuleNotFoundError as exc:
         parser.error(f"{exc}. For generation, install requirements-codegen.txt.")

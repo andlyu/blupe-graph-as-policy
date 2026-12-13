@@ -9,6 +9,7 @@ import uvicorn
 
 from .playground import GaPPlayground
 from .reference_perception import open_reference_perception
+from .task_setup import load_task_setup
 
 
 def read_config(path: Path) -> dict:
@@ -16,7 +17,7 @@ def read_config(path: Path) -> dict:
     text_fields = ("workflow_path", "state_root", "task", "calibration_id",
                    "session_api", "robot_id", "public_origin")
     required = {*text_fields, "underlying_models"}
-    if not isinstance(config, dict) or set(config) != required:
+    if not isinstance(config, dict) or not required <= set(config) <= required | {"task_setup_path"}:
         raise ValueError("Set the playground configuration fields: " + ", ".join(sorted(required)))
     if any(not isinstance(config[field], str) or not config[field].strip() for field in text_fields):
         raise ValueError("Playground configuration paths and labels must be nonempty strings")
@@ -24,6 +25,11 @@ def read_config(path: Path) -> dict:
         raise ValueError("Set underlying_models to an object containing public model provenance")
     for field in ("workflow_path", "state_root"):
         config[field] = (path.parent / config[field]).resolve()
+    if "task_setup_path" in config:
+        setup_path = config.pop("task_setup_path")
+        if not isinstance(setup_path, str) or not setup_path.strip():
+            raise ValueError("task_setup_path must be a nonempty path")
+        config["task_setup"] = load_task_setup((path.parent / setup_path).resolve())
     return config
 
 

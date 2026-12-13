@@ -1,0 +1,91 @@
+"""Read operator-reviewed pick-and-place measurements in one YAM arm base."""
+
+import hashlib
+import json
+import math
+from pathlib import Path
+from typing import TypedDict
+
+from gap_core.types import OrientedBoundingBox, Quaternion
+from remote_yam.controller_workspace import workspace_for_robot
+from remote_yam.roboharness_control import ARMS, fields, number, vector
+
+
+class TaskSetup(TypedDict):
+    robot_id: str
+    calibration_id: str
+    arm: str
+    object_name: str
+    approach_offset_m: list[float]
+    grasp_offset_m: list[float]
+    lift_offset_m: list[float]
+    tool_orientation: Quaternion
+    closed_fraction: float
+    minimum_lift_m: float
+    maximum_tracking_error_m: float
+    maximum_grasp_hand_distance_m: float
+    maximum_closed_fraction: float
+    box_interior: OrientedBoundingBox
+    release_offset_m: list[float]
+    withdraw_offset_m: list[float]
+    open_fraction: float
+    minimum_margin_m: float
+    minimum_open_fraction: float
+    minimum_placement_hand_distance_m: float
+
+
+def _quaternion(value: Quaternion, label: str) -> None:
+    fields(value, "wxyz")
+    components = [number(value[axis], label, -1, 1) for axis in "wxyz"]
+    if not math.isclose(math.hypot(*components), 1, rel_tol=0, abs_tol=1e-5):
+        raise ValueError(f"{label} must be a unit quaternion")
+
+
+def validate_task_setup(setup: TaskSetup, *, robot_id: str, calibration_id: str) -> None:
+    fields(setup, TaskSetup.__annotations__)
+    for key in ("robot_id", "calibration_id", "object_name"):
+        value = setup[key]
+        if not isinstance(value, str) or not value or value.strip() != value:
+            raise ValueError(f"Task setup {key} must be a nonempty string without surrounding whitespace")
+    if (setup["robot_id"] != robot_id or setup["calibration_id"] != calibration_id
+            or workspace_for_robot(robot_id) is None or setup["arm"] not in ARMS):
+        raise ValueError("Task setup must match the configured station, calibration and one supported arm")
+    for key in ("approach_offset_m", "grasp_offset_m", "lift_offset_m", "release_offset_m",
+                "withdraw_offset_m"):
+        vector(setup[key], 3, key)
+    _quaternion(setup["tool_orientation"], "tool_orientation")
+
+    interior = setup["box_interior"]
+    fields(interior, ("center", "extent", "orientation"))
+    for key in ("center", "extent"):
+        fields(interior[key], "xyz")
+    for axis in "xyz":
+        number(interior["center"][axis], "box interior center")
+    _quaternion(interior["orientation"], "box interior orientation")
+    smallest_extent = min(number(interior["extent"][axis], "box interior half-extent") for axis in "xyz")
+    margin = number(setup["minimum_margin_m"], "minimum_margin_m", 0)
+    if margin >= smallest_extent:
+        raise ValueError("Placement margin must be smaller than every box interior half-extent")
+
+    for key in ("minimum_lift_m", "maximum_grasp_hand_distance_m", "minimum_placement_hand_distance_m"):
+        if number(setup[key], key) <= 0:
+            raise ValueError(f"{key} must be positive")
+    number(setup["maximum_tracking_error_m"], "maximum_tracking_error_m", 0)
+    closed = number(setup["closed_fraction"], "closed_fraction", 0, 1)
+    closed_limit = number(setup["maximum_closed_fraction"], "maximum_closed_fraction", 0, 1)
+    opened = number(setup["open_fraction"], "open_fraction", 0, 1)
+    open_limit = number(setup["minimum_open_fraction"], "minimum_open_fraction", 0, 1)
+    if not closed <= closed_limit < open_limit <= opened:
+        raise ValueError("Gripper settings need consistent closed and open verification thresholds")
+
+
+def load_task_setup(path: Path) -> TaskSetup:
+    setup = json.loads(path.read_text(encoding="utf-8"))
+    fields(setup, TaskSetup.__annotations__)
+    validate_task_setup(setup, robot_id=setup["robot_id"], calibration_id=setup["calibration_id"])
+    return setup
+
+
+def task_setup_snapshot(setup: TaskSetup) -> tuple[bytes, str]:
+    artifact = (json.dumps(setup, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    return artifact, hashlib.sha256(artifact).hexdigest()

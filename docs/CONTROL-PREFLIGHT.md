@@ -428,6 +428,20 @@ boundary failed placement, and a movement invalidated the preceding
 detection. All 35 offline tests passed in 9.459 s under Python 3.12.
 The physical run still needs measured station geometry and task replay.
 
+### Reviewed task setup
+
+On December 13, 2026, the pinned offline suite passed 40 tests in 9.708 s
+with Python 3.12. The command took 10.30 s. In the Robo-house fixture, GaP
+read the reviewed setup, planned a grasp from the detected center and
+measured offset, and passed the setup's tolerances into the grasp and
+placement routes. The authoring test matched the CLI schema to the runtime
+and checked that the setup values were absent from the Vertex request.
+The launch fixture rejected malformed geometry, a calibration mismatch
+and an altered setup. A separate YAM-1 fixture rejected a command on the
+unreviewed arm with zero packet dispatches. The tests used synthetic
+measurements, local route and actuator stubs, and mocked model transport.
+The actual Robo-house task measurements and physical verification are pending.
+
 ## Current read-only release
 
 On December 13, 2026 at 08:50:59 UTC, the public

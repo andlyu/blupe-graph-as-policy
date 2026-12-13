@@ -9,7 +9,7 @@ from gap_core.errors import GraphValidationError, GuardLimitExceeded, PipelineEr
 from gap_core.tools import ToolRegistry
 
 
-def prepare_workflow(path: Path, registry: ToolRegistry):
+def prepare_workflow(path: Path, registry: ToolRegistry, *, task_setup_sha256: str | None = None):
     if path.name != "workflow.json":
         raise ValueError("A GaP artifact must be named workflow.json")
     workflow = load_workflow(path)
@@ -17,7 +17,11 @@ def prepare_workflow(path: Path, registry: ToolRegistry):
     # may contain Python, but it cannot import or execute it in this process.
     if workflow.requires_tools:
         raise ValueError("External tool bundles are unavailable in the BluPe runner")
+    reviewed_setup = workflow.meta.get("task_setup_sha256")
+    if reviewed_setup is not None and reviewed_setup != task_setup_sha256:
+        raise ValueError("Workflow needs the reviewed task setup used during authoring")
     scopes = [workflow.nodes, *(graph.nodes for graph in workflow.subgraphs.values())]
+    uses_task_setup = False
     for nodes in scopes:
         for name, node in nodes.items():
             if node.streaming or node.recovery or node.type in {"script", "router"}:
@@ -26,11 +30,14 @@ def prepare_workflow(path: Path, registry: ToolRegistry):
                 continue
             if node.tool not in registry:
                 raise ValueError(f"{name}: tool {node.tool!r} is unavailable")
+            uses_task_setup |= node.tool == "yam.read_task_setup"
             inputs = registry.get(node.tool).schema.inputs
             missing = {key for key, field in inputs.items() if field.required} - node.inputs.keys()
             unknown = node.inputs.keys() - inputs.keys()
             if missing or unknown:
                 raise ValueError(f"{name}: missing inputs {sorted(missing)}, unknown inputs {sorted(unknown)}")
+    if reviewed_setup is not None and not uses_task_setup:
+        raise ValueError("Workflow must read its reviewed task setup")
 
     issues = validate_workflow(workflow, tool_registry=registry)
     errors = [issue for issue in issues if issue.severity == "error"]
