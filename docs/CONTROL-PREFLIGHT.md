@@ -114,3 +114,22 @@ regression suite verifies that the route does not schedule indexing.
 This evidence covers browser behavior on the synthetic loopback fixture.
 Station admission, physical motion, recording and live-task replay remain
 subject to the physical acceptance checklist.
+
+## Run timing evidence
+
+The run panel lists the browser form-submission time and server receipt
+separately. It adds queue entry from the matched backend queue record, queue
+admission from the lease event, and settled Home from the matched initial
+hardware observation when those records are present. The private submission
+journal retains the browser and server origin timestamps and the broker's
+source time for matched lifecycle events. Settled Home is recorded in the
+runner interaction trace with the original observation timestamp and cursor.
+
+The Chromium loopback fixture displayed all five separately labelled
+timestamps and exercised Stop and replay again. Sixteen offline tests passed.
+The timing regressions confirmed preservation of the browser timestamp, a
+matched broker timestamp and the unmodified settled Home observation
+timestamp. No physical motion timestamp or adjusted latency is inferred from
+these events. The harness still requires a timed screen recording with the
+actual Run click, visual confirmation of Home and first method-driven motion
+before evaluating the two physical timing budgets.

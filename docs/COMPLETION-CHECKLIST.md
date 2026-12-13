@@ -532,6 +532,10 @@ before any completion claim.
   and actual approach; no fabricated person):
 - Wait-status evidence (action/run reference, immediate inline visibility,
   ongoing stage/reason and real completion transitions):
+  The [loopback browser fixture](CONTROL-PREFLIGHT.md#run-timing-evidence)
+  verified visible stages and separate browser, server, queue and Home
+  timestamps using synthetic events. Visual and backend correlation for a
+  live physical run is pending.
 - GPU-startup UI evidence (startup shown after Run, actual readiness confirmed
   before loading/running, completed stages and matching lifecycle evidence):
 - Failure/stall status and available recovery evidence:

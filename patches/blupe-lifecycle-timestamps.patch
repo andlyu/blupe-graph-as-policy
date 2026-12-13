@@ -1,0 +1,18 @@
+--- a/codex-runner/src/remote_yam/submission_log.py
++++ b/codex-runner/src/remote_yam/submission_log.py
+@@ -103,6 +103,13 @@
+         event = self.events.receive(*args, **kwargs)
+         if isinstance(event, dict) and event.get('type') in {'lifecycle', 'queue_update'}:
+             payload = event.get('payload') or {}
+-            self.owner.note(event['type'], {k: payload[k] for k in
+-                ('state', 'previous_state', 'reason', 'actor', 'episode_id', 'position', 'depth') if k in payload}, self.session_id)
++            details = {k: payload[k] for k in
++                ('state', 'previous_state', 'reason', 'actor', 'episode_id', 'position', 'depth') if k in payload}
++            # Keep broker time distinct from the local journal insertion time.
++            timestamp = event.get('timestamp')
++            if event.get('session_id') == self.session_id and type(timestamp) in (int, float) and 0 < timestamp < 253402300800:
++                details['reported_at'] = timestamp
++                if isinstance(event.get('episode_id'), str):
++                    details['episode_id'] = event['episode_id']
++            self.owner.note(event['type'], details, self.session_id)
+         return event

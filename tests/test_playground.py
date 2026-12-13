@@ -7,7 +7,9 @@ import shutil
 from tempfile import TemporaryDirectory
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+from remote_yam.submission_log import LoggedEvents
 
 from blupe_gap import APPROACH, PROVIDER
 from blupe_gap.__main__ import read_config
@@ -90,10 +92,12 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertLess(html.index(b"/static/graph-as-policy.js"), html.index(b"/static/hosted.js"))
         self.assertIn(b'id="pastRunsCloudView" hidden disabled', html)
+        self.assertIn(b'id="gapRunTiming" hidden open', html)
         status, _, js = await self.request("GET", "/static/hosted.js")
         self.assertEqual(status, 200)
         self.assertNotRegex(js, rb"mailto:|tel:\+")
         self.assertIn(b"inlineRunStage?.(state)", js)
+        self.assertIn(b"payload.browser_run_submitted_at = browserRunSubmittedAt", js)
         status, _, integration = await self.request("GET", "/static/graph-as-policy.js")
         self.assertEqual(status, 200)
         self.assertIn(b"Waiting for robot admission", integration)
@@ -133,12 +137,15 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
     async def test_validated_session_routes_identity_separately_and_starts_recorder(self):
         await self.connect()
         visitor = next(iter(self.app.visitors.values()))
+        browser_submitted_at = time.time() - .15
         with (patch.object(self.app.replays, "ready", return_value=True),
               patch.object(self.app.replays, "start") as recorder,
               patch.object(self.app.depth, "read", return_value=self.calibration),
               patch.object(visitor.controller, "join_and_run") as admission):
             status, _, result = await self.request(
-                "POST", "/api/run", payload=self.payload(execution_mode="automated_verification"),
+                "POST", "/api/run", payload=self.payload(
+                    execution_mode="automated_verification", browser_run_submitted_at=browser_submitted_at,
+                ),
             )
         self.assertEqual(status, 200, result)
         self.assertTrue(json.loads(result)["ok"])
@@ -152,8 +159,31 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(visitor.controller._session_api.queue_identity, {
             "runner_name": "Synthetic test runner", "email": "fixture@example.invalid", "model": APPROACH,
         })
+        events = visitor.controller._interactions.snapshot()["events"]
+        timing = next(event["details"] for event in events if event["kind"] == "gap_run_submission")
+        self.assertEqual(timing["browser_submitted_at"], browser_submitted_at)
+        self.assertGreaterEqual(timing["server_received_at"], browser_submitted_at)
+        self.assertEqual(set(timing), {"browser_submitted_at", "server_received_at"})
         recorder.assert_called_once_with(visitor.controller)
         self.wire.assert_not_called()
+
+    def test_private_lifecycle_log_retains_only_matched_source_timing(self):
+        owner = Mock()
+        stream = Mock()
+        event = {
+            "type": "lifecycle", "session_id": "sess_offline", "episode_id": "ep_offline",
+            "timestamp": 1788600000.125,
+            "payload": {"state": "preparing", "reason": "jetson_leased", "lease_id": "private"},
+        }
+        stream.receive.side_effect = [event, {**event, "session_id": "sess_other"}]
+        events = LoggedEvents(stream, owner, "sess_offline")
+        self.assertIs(events.receive(), event)
+        self.assertEqual(owner.note.call_args.args, ("lifecycle", {
+            "state": "preparing", "reason": "jetson_leased", "episode_id": "ep_offline",
+            "reported_at": 1788600000.125,
+        }, "sess_offline"))
+        events.receive()
+        self.assertNotIn("reported_at", owner.note.call_args.args[1])
 
     async def test_replay_readiness_stops_launch_before_session_creation(self):
         await self.connect()

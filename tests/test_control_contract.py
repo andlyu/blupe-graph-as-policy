@@ -133,7 +133,14 @@ class ControlContract(unittest.TestCase):
         for station in STATIONS:
             with self.subTest(station=station):
                 policy = self.policy(station, workflow({"measure": tool("read_state")}))
-                self.complete(policy, feedback(station))
+                initial = feedback(station)
+                events = []
+                policy.interaction_sink = lambda kind, message, **details: events.append((kind, details))
+                self.complete(policy, initial)
+                home = [details for kind, details in events if details["stage"] == "home_feedback_confirmed"]
+                self.assertEqual(home, [{
+                    "stage": "home_feedback_confirmed", "observed_at": initial["observed_at"], "step_id": 0,
+                }])
                 trace = json.loads((policy._recordings / "gap-trace/dag_trace.json").read_text())
                 self.assertTrue(any(node["name"] == "measure" for node in trace["nodes"]))
         self.assertEqual(self.sent, [])

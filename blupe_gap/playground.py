@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -30,6 +31,14 @@ def _native_script() -> bytes:
         (b"  try { historyView = localStorage.getItem('yam-past-runs-view') === 'table' ? 'table' : 'cloud'; } catch (_) {}\n",
          b""),
         (b"else showInlineRunStage(state.status);", b"else showInlineRunStage(state.status, false, state);"),
+        (b"    const provisional = {task:",
+         b"    const browserRunSubmittedAt = (performance.timeOrigin + event.timeStamp) / 1000;\n"
+         b"    const provisional = {task:"),
+        (b"    const state = await api('/api/run', payload);",
+         b"    payload.browser_run_submitted_at = browserRunSubmittedAt;\n"
+         b"    const state = await api('/api/run', payload);"),
+        (b"  function render(state) {",
+         b"  function render(state) {\n    window.yamApplication?.observeRunTiming?.(state, $);"),
         (b"function showInlineRunStage(status, initial = false)",
          b"function showInlineRunStage(status, initial = false, state = null)"),
         (b"inlineRunStage = ['queued', 'preparing', 'running'].includes(status) ? $('queueGuidance').textContent : '';",
@@ -82,10 +91,14 @@ class GaPPlayground(HostedRunner):
     def page(self):
         native = super().page()
         marker = b'<script src="/static/hosted.js?'
-        if native.count(marker) != 1:
+        status = b'<p id="message" role="status" aria-live="polite">Connecting to your browser session\xe2\x80\xa6</p>'
+        if native.count(marker) != 1 or native.count(status) != 1:
             raise RuntimeError("The pinned BluPe playground asset hook changed")
         return native.replace(
             marker, b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker,
+        ).replace(
+            status, status + b'\n      <details id="gapRunTiming" hidden open>'
+            b'<summary>Recorded run timing</summary><ul id="gapRunTimingItems"></ul></details>',
         ).replace(
             b'<button id="pastRunsCloudView"', b'<button id="pastRunsCloudView" hidden disabled',
         )
@@ -140,12 +153,19 @@ class GaPPlayground(HostedRunner):
             raise RequestError(400, "Use the configured Graph-as-Policy runner")
 
     def launch(self, visitor, payload, *, paid=False, provider_transform=None):
+        timing = {"server_received_at": time.time()}
+        browser_at = payload.get("browser_run_submitted_at")
+        if type(browser_at) in (int, float) and 0 < browser_at < 253402300800:
+            timing["browser_submitted_at"] = browser_at
+
         def set_run_context(provider):
             provider.runner_name = payload["runner_name"].strip()
             provider.execution_mode = payload.get("execution_mode", "interactive")
             return provider_transform(provider) if provider_transform else provider
 
         result = super().launch(visitor, payload, paid=paid, provider_transform=set_run_context)
+        visitor.controller._session_api.note("gap_run_submission", timing, visitor.runner_session_id)
+        visitor.controller._interactions.add("gap_run_submission", "Run form submitted.", **timing)
         try:
             self.replays.start(visitor.controller)
         except Exception as exc:

@@ -28,6 +28,32 @@ window.yamApplication = {
 
   runLabel() { return 'Run Graph-as-Policy'; },
 
+  observeRunTiming(state, $) {
+    const evidence = $('gapRunTiming');
+    const list = $('gapRunTimingItems');
+    const interactions = state.interactions?.events || [];
+    const events = state.run_summary?.events || [];
+    const launch = interactions.find(event => event.kind === 'gap_run_submission')?.details;
+    const home = interactions.find(event => event.kind === 'gap_progress' &&
+      event.details?.stage === 'home_feedback_confirmed')?.details;
+    const queue = events.find(event => event.type === 'queue_entry');
+    const admission = events.find(event => event.type === 'lifecycle' &&
+      event.state === 'preparing' && event.reason === 'jetson_leased');
+    const rows = state.attempt_id ? [
+      ['Run form submitted (browser UTC)', launch?.browser_submitted_at],
+      ['Run request received (server UTC)', launch?.server_received_at],
+      ['Queue entry (BluPe UTC)', queue?.timestamp],
+      ['Queue admission (BluPe UTC)', admission?.timestamp],
+      ['Settled Home feedback (station UTC)', home?.observed_at],
+    ].filter(([, timestamp]) => Number.isFinite(timestamp) && timestamp > 0 && timestamp < 253402300800) : [];
+    const labels = rows.map(([label, timestamp]) => `${label} · ${new Date(timestamp * 1000).toISOString()}`);
+    if (list.dataset.signature !== labels.join('\n')) {
+      list.replaceChildren(...labels.map(label => Object.assign(document.createElement('li'), {textContent: label})));
+      list.dataset.signature = labels.join('\n');
+    }
+    evidence.hidden = !labels.length;
+  },
+
   inlineRunStage(state) {
     if (state?.provider?.provider !== 'graph_as_policy') return '';
     if (state.status === 'queued') return 'Waiting for robot admission. The queue will grant a turn when the station is ready.';

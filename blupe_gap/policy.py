@@ -196,6 +196,10 @@ class GraphAsPolicy(ProgramPacketBridge):
             self._control.observe(observation)
             self._identity = identity
             self._observation = deepcopy(observation)
+            self._report(
+                "home_feedback_confirmed", "Received matched, settled Home feedback.",
+                observed_at=observation["observed_at"], step_id=first_step_id,
+            )
             self._thread = Thread(target=self._run_graph, name="graph-as-policy", daemon=True)
             self._thread.start()
         else:
