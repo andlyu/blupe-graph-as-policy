@@ -49,18 +49,22 @@ class CameraTools:
         self.stop = {"node": node, "reason": reason, "detail": detail}
         raise RunEnded(detail)
 
+    def capture(self):
+        camera = ApiDepth(API, robot_id=self.robot_id, timeout=5)
+        try:
+            report = json.loads(camera.read("/calibration", 256_000))
+            self.control = station_control(self.robot_id, report, self.calibration_id)
+            return camera.capture(report=report)
+        finally:
+            camera.connection.close()
+
     def call(self, name, **inputs):
         if name == "yam.capture_overhead_rgbd" and not inputs and self.frame is None:
-            camera = ApiDepth(API, robot_id=self.robot_id, timeout=5)
             try:
-                report = json.loads(camera.read("/calibration", 256_000))
-                self.control = station_control(self.robot_id, report, self.calibration_id)
-                self.frame = camera.capture(report=report)
+                self.frame = self.capture()
             except (ValueError, RuntimeError, OSError):
                 self.halt("capture_initial", "camera_unavailable",
                           "No fresh frame with matching calibration. Check the camera and run again.")
-            finally:
-                camera.connection.close()
             self.frame_id = uuid4().hex
             height, width = self.frame.depth.shape
             return {"frame_id": self.frame_id, "captured_at": self.frame.metadata["captured_at"],
@@ -79,32 +83,35 @@ class CameraTools:
         raise RunEnded("No actuator or other tool is available in a camera-only run")
 
 
+def probe_marker_graph(artifact, client, directory):
+    """Run the same graph to its unbound geometry gate with read-only tools."""
+    registry = ToolRegistry()
+    schemas = yam_tools(overhead=True, reference=True, surface_setup=True)
+    for name, descriptor in schemas.runtime_tools().items():
+        registry.register_rpc(name, client, schema=descriptor.schema)
+    snapshot = directory / "workflow.json"
+    snapshot.write_bytes(artifact)
+    graph = prepare_workflow(snapshot, registry, task_setup_sha256=UNBOUND_SETUP)
+    trace = directory / "trace"
+    try:
+        execute_workflow(graph, registry, trace)
+    except NodeExecutionError as exc:
+        if not client.stop or not isinstance(exc.cause, RunEnded):
+            raise
+    else:
+        raise RuntimeError("An unbound task cannot report placement success")
+    nodes = json.loads((trace / "dag_trace.json").read_bytes())["nodes"]
+    return [{field: node[field] for field in ("id", "name", "status", "duration_ms")}
+            for node in sorted(nodes, key=lambda n: n["started_at"]) if node["started_at"] > 0]
+
+
 def run_camera_graph(path, robot_id, calibration_id, task, runner, root):
     artifact = camera_artifact(path, robot_id, task)
     started = time.time()
     run_id = uuid4().hex
     client = CameraTools(robot_id, calibration_id)
-    registry = ToolRegistry()
-    schemas = yam_tools(overhead=True, reference=True, surface_setup=True)
-    for name, descriptor in schemas.runtime_tools().items():
-        registry.register_rpc(name, client, schema=descriptor.schema)
-    # The sole camera client above has no session, lease, bridge or actuator API.
-    # The physical runner still rejects every unbound graph.
     with TemporaryDirectory() as directory:
-        snapshot = Path(directory) / "workflow.json"
-        snapshot.write_bytes(artifact)
-        graph = prepare_workflow(snapshot, registry, task_setup_sha256=UNBOUND_SETUP)
-        trace = Path(directory) / "trace"
-        try:
-            execute_workflow(graph, registry, trace)
-        except NodeExecutionError as exc:
-            if not client.stop or not isinstance(exc.cause, RunEnded):
-                raise
-        else:
-            raise RuntimeError("An unbound task cannot report placement success")
-        nodes = json.loads((trace / "dag_trace.json").read_bytes())["nodes"]
-        steps = [{field: node[field] for field in ("id", "name", "status", "duration_ms")}
-                 for node in sorted(nodes, key=lambda n: n["started_at"]) if node["started_at"] > 0]
+        steps = probe_marker_graph(artifact, client, Path(directory))
     meta = json.loads(artifact)["meta"]
     receipt = {
         "run_id": run_id, "runner_name": runner, "model": APPROACH, "execution_mode": "camera_only",

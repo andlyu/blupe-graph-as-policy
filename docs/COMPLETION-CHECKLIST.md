@@ -706,9 +706,39 @@ before any completion claim.
 - Simulation review (corresponding run reference, website review link, what ran
   and its results, suitable replay/visualization/outputs, clear simulation label;
   or explicit not-applicable explanation if nothing executes in simulation):
-  Not applicable. This integration targets physical YAM arms. The offline
-  command-contract fixtures use synthetic inputs and in-process transport.
-  They produce no simulated task run or simulation replay.
+  The physical-only release used synthetic command-contract fixtures and
+  produced no simulated task run. The RoboSimStudio integration now has a
+  local CPU scene check using an archived Robo-house reach survey. It ran for
+  2 seconds of simulated time. The marker settled 3.29 mm onto the simulated
+  bench without commanded arm motion. The scene uses provisional calibration
+  and assumed marker mass, length, friction and heading. The exact saved
+  unbound marker workflow (SHA-256
+  `c7105357a95dd2dcb6bd4c4bf3f8a25515174502614d73312df2d25b87debeb2`)
+  ran its overhead perception and setup check on rendered RGB-D. It measured
+  the marker center at 9.27 mm on the bench versus a 17.59 mm nominal reach
+  floor. With a 25 mm simulated support, the same graph measured 34.65 mm
+  and passed the left-arm height and horizontal checks. Local CPU rollouts
+  then executed the same graph in RoboSimStudio using its dynamic i2rt YAM
+  and rendered overhead RGB-D. Two end supports left finger clearance.
+  The reported Robo-house camera pose and intrinsics reduced occlusion in
+  the raised-marker trials. The graph verified a 108.5 mm lift with a 44.3 mm
+  hand-to-observed-marker distance in one such trial, below the unchanged
+  60 mm limit. With the archived keyboard position, the left arm reached
+  pickup and stalled 38.3 mm short of the nominal release pose. Right-arm
+  trials stalled on approach to the marker. The published calibration
+  retains its experimental quality status.
+
+  With the keyboard translated 95 mm toward the bases and 75 mm toward the
+  left arm, two 25 mm supports under the marker, and a withdrawal that
+  retracts the wrist toward the arm, that workflow verified pickup and
+  placement in two local CPU trials. The initial marker headings were 0°
+  and -16.68°. The trials finished in 15 and 14 simulated commands,
+  including about 10 seconds of simulated time each. The final camera
+  measured about 48 mm of margin around the visible marker region and
+  about 103 mm of hand separation. The full simulated body rested on the
+  keyboard in physics. The final image contains a partial marker view.
+  Physical task execution and the associated public simulation and camera
+  replays remain pending.
 - Per-run timing verification (tester/date, browser/session/network and robot
   readiness; evidence for every run in the timing table above):
 - Optional diagnostic context (site entry `t_entry`, starting state and

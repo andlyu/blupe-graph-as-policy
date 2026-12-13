@@ -6,6 +6,70 @@ Reload any tab opened before camera runs launched. Click **Run**, enter your pub
 
 The adapter runs [Graph-as-Policy](https://github.com/graph-robots/graph-as-policy) v3 workflow artifacts through the upstream Python executor. It connects GaP's tool registry to the existing BluPe YAM trajectory builder, packet bridge and session controller. See the [integration checklist](docs/COMPLETION-CHECKLIST.md) for acceptance status.
 
+## Check the provisional RoboSimStudio scene
+
+The local scene check uses the Robo-house camera-only reach report to place an
+i2rt YAM pair, marker and keyboard in [RoboSimStudio](https://github.com/robosimstudio/robosimstudio/tree/c418751a39d524c67cb117af9ba20bb1f27c5efb).
+It lets the marker settle under gravity and checks its final height. Run it
+from this checkout with RoboSimStudio's separate environment.
+
+```sh
+/path/to/robosimstudio/.venv/bin/python -m blupe_gap.sim_scene \
+  /path/to/reach-report.json --marker-length-m 0.135 \
+  --marker-yaw-deg 0 --keyboard-yaw-deg 0 --out scene-check.json
+```
+
+The example marker length and both headings are assumptions. The report's
+geometry remains provisional. This check has no graph, camera or robot
+connection and produces a numeric simulation result.
+
+To exercise the saved GaP graph with one rendered overhead RGB-D frame, first
+set up the pinned BluPe runtime below. Keep its environment and RoboSimStudio's
+environment separate. Set `BLUPE_GAP_PYTHON` if the BluPe runtime uses a path
+other than this checkout's `.venv/bin/python`.
+
+```sh
+ROBOSIMSTUDIO_PYTHON=/path/to/robosimstudio/.venv/bin/python \
+  bash tools/run-sim.sh /path/to/reach-report.json \
+    --runner '<confirmed runner name>' --output sim-marker-bench
+```
+
+Repeat with `--support-height-m 0.025 --output sim-marker-supported` to compare
+a raised marker. Each output directory contains the exact workflow and GaP
+trace, the simulated color and optical-depth frame, and the geometry stop
+receipt. The setup check reports nominal reach before commanding motion.
+
+To run the complete graph in RoboSimStudio, use the `rollout` subcommand.
+It applies the graph's Cartesian and gripper commands to the virtual YAM.
+The same RGB-D detector and verification tools measure the simulated grasp
+and placement. This example uses the marker fixture and keyboard position
+that completed the graph in the provisional Robo-house reconstruction.
+
+```sh
+ROBOSIMSTUDIO_PYTHON=/path/to/robosimstudio/.venv/bin/python \
+  bash tools/run-sim.sh rollout /path/to/reach-report.json \
+    --runner '<confirmed runner name>' --output sim-marker-rollout \
+    --camera-report /path/to/calibration.json --split-support \
+    --support-height-m 0.025 --pickup-offset-m 0.015 \
+    --keyboard-x-offset-m -0.095 --keyboard-y-offset-m 0.075 \
+    --release-height-m 0.035 --withdraw-height-m 0.067 \
+    --withdraw-retraction-m 0.054
+```
+
+Inspect `receipt.json`, the bound workflow, the GaP node trace, and the
+overhead RGB and optical depth for each observation. The receipt includes
+measured hand and simulated marker poses after each command. The command
+exits zero when the graph verifies placement. Run it against a new output
+directory for each trial. These task parameters and the camera calibration
+belong to the provisional simulation scene.
+
+Use `--camera-report /path/to/calibration.json` to render with the reported
+Robo-house optical transform and RGB-D intrinsics. The station and calibration
+ID must match the reach report. Use `--arm`, `--marker-yaw-deg`, and
+the body and fixture dimensions to test alternative setups. The workflow
+reloads the camera observations and computes motion from measured arm state
+on each trial. The original candidate remains reusable.
+
 ## Run the offline contract check
 
 Use Python 3.12+, Git, Bash and `patch`.
