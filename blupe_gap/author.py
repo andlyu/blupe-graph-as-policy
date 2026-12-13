@@ -1,0 +1,214 @@
+"""Author tool-only GaP v3 workflow candidates for the BluPe runner."""
+
+import argparse
+import asyncio
+from functools import partial
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+
+from gap_core.errors import GraphValidationError
+
+from .policy import yam_tools
+from .workflow import prepare_workflow
+
+
+MODEL = "gemini-3.1-flash-lite"
+REGION = "global"
+TEMPERATURE = 0.3
+
+CONTRACT = """You are authoring a GaP v3 robot workflow for BluPe's bounded YAM runner.
+Return only a JSON object. Work with the supplied station, arm and task details.
+The catalog below is the complete set of runtime tools available. JSON values
+can reference prior outputs as {"$ref":"node.field.subfield"}. Within a subgraph
+reference a bound input as {"$ref":"in.name"}.
+
+Use measured geometry in the selected arm's base frame. Fetch current paired
+overhead RGB-D before locating an object. Stage approach, grasp, lift, transfer,
+release and withdrawal when appropriate. Use reviewed TCP offsets and tool
+orientation. Feed a planned delta directly to adjust_pose and use measured
+state before another step. Route failed checks to a failure end. Use fresh
+measured checks for any successful grasp and placement claims. If an actuator
+result is unknown, terminate. Do not add fallback actuator commands.
+
+Tool nodes take an "inputs" object; subgraphs may also use noop exit markers.
+No scripts, routers, external bundles, streams, executable checkpoints or
+end recovery actions. Unknown geometry or an unavailable required capability
+means you should return {"missing_capability":"specific missing requirement"}.
+Vec3 is {x,y,z}; Quaternion is a unit {w,x,y,z}. Positions and offsets use
+metres; rotation vectors use radians. An OrientedBoundingBox has center and
+extent Vec3s (half-extents), and an orientation Quaternion.
+"""
+
+COORDINATOR = """Plan the task topology and subgraph contracts. Return:
+{
+  "nodes": {"first": {"type":"subgraph","ref":"first"},
+            "done":{"type":"end","status":"success"},
+            "abort":{"type":"end","status":"failure"}},
+  "edges": [["START","first"]],
+  "conditional_edges": {"first":{"router_field":"_exit",
+                        "mapping":{"ok":"done","failed":"abort"}}},
+  "subgraphs": {"first":{"description":"...",
+                "inputs":{},"outputs":{"name":"type name"},
+                "exit":{"success_values":["ok"]},"on_error":"failed"}}
+}
+Adapt node names and topology to the task. Cross-subgraph outputs must have the
+same names and types as the receiving inputs and be on their execution path.
+"""
+
+SUBGRAPH = """Implement the requested contract as a GaP v3 SubgraphDef JSON
+object with "skill", "inputs", "outputs", "nodes", "edges", "conditional_edges",
+"exit" and "on_error". Keep the promised input types and exit names. Bind outputs
+as references to actual tool results. An exit marker is a noop node with an edge
+to END. Set the error exit in on_error. A conditional edge has
+"router_field" and a "mapping" of result values to declared next node names.
+Use registered "tool" nodes and "noop" exit nodes. Emit only this SubgraphDef.
+"""
+
+
+def tool_catalog(registry) -> dict:
+    def fields(items):
+        return {name: {"type": field.type_str, "required": field.required, "default": field.default}
+                for name, field in items.items()}
+
+    return {
+        name: {"summary": descriptor.summary, "inputs": fields(descriptor.schema.inputs),
+               "outputs": fields(descriptor.schema.outputs)}
+        for name, descriptor in registry.runtime_tools().items()
+    }
+
+
+async def _ask(complete, system: str, payload: str) -> dict:
+    raw = await complete(system=system, messages=[{"role": "user", "content": payload}])
+    result = json.loads(raw)
+    if not isinstance(result, dict):
+        raise ValueError("Authoring response must be a JSON object")
+    if "missing_capability" in result:
+        raise ValueError(f"The authoring model reported a missing capability: {result['missing_capability']}")
+    return result
+
+
+def _contract(spec: dict) -> tuple[dict, dict, list, str]:
+    inputs, outputs, exit_spec = (spec.get(key, {}) for key in ("inputs", "outputs", "exit"))
+    if not all(isinstance(block, dict) for block in (inputs, outputs, exit_spec)):
+        raise ValueError("Subgraph inputs, outputs and exit must be JSON objects")
+    success = exit_spec.get("success_values")
+    on_error = spec.get("on_error")
+    if (not isinstance(success, list) or not success
+            or not all(isinstance(value, str) and value for value in success)
+            or not isinstance(on_error, str) or not on_error):
+        raise ValueError("Subgraph contracts need success values and an error exit")
+    return inputs, outputs, success, on_error
+
+
+async def compose(task: str, registry, complete, *, model: str, region: str) -> dict:
+    catalog = json.dumps(tool_catalog(registry), indent=2, allow_nan=False)
+    context = f"{CONTRACT}\nYAM tool catalog:\n{catalog}\n"
+    topology = await _ask(complete, context + COORDINATOR, task)
+    if not {"nodes", "edges", "subgraphs"}.issubset(topology):
+        raise ValueError("The coordinator must return nodes, edges, and subgraph contracts")
+    contracts = topology["subgraphs"]
+    if not isinstance(contracts, dict) or not contracts:
+        raise ValueError("The coordinator must specify at least one subgraph")
+    if len(contracts) > 12 or not all(isinstance(contract, dict) for contract in contracts.values()):
+        raise ValueError("Expected up to twelve GaP subgraph contracts")
+
+    subgraphs = {}
+    for name, contract in contracts.items():
+        inputs, outputs, success, on_error = _contract(contract)
+        payload = json.dumps({
+            "task": task, "subgraph": name, "contract": contract, "topology": topology,
+        }, allow_nan=False)
+        generated = await _ask(complete, context + SUBGRAPH, payload)
+        generated_inputs, generated_outputs, generated_success, generated_error = _contract(generated)
+        if generated_inputs != inputs:
+            raise ValueError(f"{name}: generated inputs differ from the coordinator contract")
+        if generated_outputs.keys() != outputs.keys():
+            raise ValueError(f"{name}: generated outputs differ from the coordinator contract")
+        if generated_success != success:
+            raise ValueError(f"{name}: generated exit values differ from the coordinator contract")
+        if generated_error != on_error:
+            raise ValueError(f"{name}: generated error exit differs from the coordinator contract")
+        subgraphs[name] = generated
+
+    return {
+        "version": 3,
+        "meta": {
+            "name": "blupe-yam",
+            "description": task,
+            "authoring_provider": "vertex",
+            "authoring_coordinator_model_requested": model,
+            "authoring_subgraph_model_requested": model,
+            "authoring_region": region,
+            "authoring_temperature": str(TEMPERATURE),
+        },
+        "nodes": topology["nodes"],
+        "edges": topology["edges"],
+        "conditional_edges": topology.get("conditional_edges", {}),
+        "subgraphs": subgraphs,
+    }
+
+
+def write_candidate(output: Path, candidate: dict, registry) -> str:
+    if output.name != "workflow.json":
+        raise ValueError("Set --output to a new workflow.json path")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    artifact = (json.dumps(candidate, indent=2, allow_nan=False) + "\n").encode()
+    with TemporaryDirectory(dir=output.parent) as scratch:
+        pending = Path(scratch) / "workflow.json"
+        pending.write_bytes(artifact)
+        prepare_workflow(pending, registry)
+        os.link(pending, output)
+    return hashlib.sha256(artifact).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("catalog", help="Show the registered tool schemas offline")
+    validate = actions.add_parser("validate", help="Check a workflow with the BluPe launch validator")
+    validate.add_argument("workflow", type=Path)
+    generate = actions.add_parser("generate", help="Compose a candidate through the selected Vertex model")
+    generate.add_argument("--project-id", required=True, help="Authorized Vertex AI project")
+    generate.add_argument("--task-file", required=True, type=Path, help="Reviewed station and task instructions")
+    generate.add_argument("--output", required=True, type=Path, help="New candidate named workflow.json")
+    generate.add_argument("--model", default=MODEL)
+    generate.add_argument("--region", default=REGION)
+    args = parser.parse_args()
+    registry = yam_tools(overhead=True, reference=True)
+
+    try:
+        if args.action == "catalog":
+            print(json.dumps(tool_catalog(registry), indent=2))
+        elif args.action == "validate":
+            prepare_workflow(args.workflow, registry)
+            print(f"Validated {args.workflow}")
+        else:
+            if args.output.name != "workflow.json" or args.output.exists():
+                parser.error("Set --output to a new workflow.json path")
+            if not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", args.project_id):
+                parser.error("Set --project-id to the authorized Google Cloud project ID")
+            if not re.fullmatch(r"global|[a-z]+(?:-[a-z0-9]+)+", args.region):
+                parser.error("Set --region to a Vertex AI location")
+            task = args.task_file.read_text(encoding="utf-8").strip()
+            if not task:
+                parser.error("Provide the reviewed task and station details in --task-file")
+            from gap.agent import LlmConfig, complete
+
+            config = LlmConfig(provider="vertex", project_id=args.project_id, model=args.model,
+                               region=args.region, temperature=TEMPERATURE)
+            candidate = asyncio.run(compose(task, registry, partial(complete, config),
+                                            model=args.model, region=args.region))
+            checksum = write_candidate(args.output, candidate, registry)
+            print(f"Validated candidate {args.output}\nSHA-256 {checksum}")
+    except ModuleNotFoundError as exc:
+        parser.error(f"{exc}. For generation, install requirements-codegen.txt.")
+    except (ValueError, OSError, GraphValidationError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

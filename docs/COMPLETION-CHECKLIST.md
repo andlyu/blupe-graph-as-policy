@@ -489,15 +489,18 @@ before any completion claim.
 - Selected model configuration (roles, providers, exact model IDs/versions or
   checkpoint revisions, inference settings, editable configuration location and
   original-paper baseline versus replacement/comparison variants):
-  The proposed generator uses Vertex AI `gemini-3.1-flash-lite` for the
-  coordinator and subgraph agent with the reference skill registry
-  `752dfbd96968d4d08379f8111765efbf6457800b`. The selected reference
-  perception pipeline uses Grounding DINO, SAM3 and a hosted vision model.
+  The authoring command defaults to Vertex AI `gemini-3.1-flash-lite` for the
+  coordinator and each subgraph. It uses the actual BluPe runner tool catalog,
+  including the reference perception bridge from Open Robot Skills
+  `752dfbd96968d4d08379f8111765efbf6457800b`. The selected reference perception
+  pipeline uses Grounding DINO, SAM3 and a hosted vision model.
   The coordinating preflight checked `gemini-3.1-pro-preview` as the reference
   vision model configuration. Checkpoint resolution and runtime settings
   still need live verification.
   The [reference skill bridge](CONTROL-PREFLIGHT.md#reference-perception-bridge)
   wires the pinned perception recipe into the runner as a named tool.
+  The [offline authoring check](CONTROL-PREFLIGHT.md#tool-only-graph-authoring)
+  verifies the generation candidate's handoff to the runner.
 - Model verification and run provenance (current availability/capability and
   compatibility checks, official sources/check date, run references, requested
   versus actually resolved identifiers, unresolved aliases and website evidence):

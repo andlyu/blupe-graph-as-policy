@@ -351,3 +351,21 @@ Python 3.12 with the declared runtime dependencies and the pinned source
 exports. The test process took 27.810 s and the command took 29.52 s.
 The transport was an in-process fixture. Live perception, grasp planning
 for the station, and physical execution still require verification.
+
+## Tool-only graph authoring
+
+The authoring CLI sends the YAM tool schemas to the coordinator and
+subgraph calls through GaP's provider client. Each role returns JSON.
+The CLI assembles a v3 candidate and runs the same loader, registry
+validation, and tool-only checks as the playground. The authoring
+registry exposes signatures and has no live dispatch client.
+
+On December 13, 2026, an offline test exercised the generation CLI with
+two stubbed responses. It compared the authoring and runtime catalogs,
+loaded the emitted artifact into the real GaP executor, and verified a
+synthetic Robo-house state read with zero actuator dispatches. It also
+checked that the validator rejected a simulator-only tool and an executable
+script before either candidate was written. All 34 offline checks passed
+in 8.996 s of test time under the declared Python 3.12 dependencies.
+Live provider responses, model revisions, and task feasibility remain
+unverified.

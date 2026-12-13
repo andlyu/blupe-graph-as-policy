@@ -42,6 +42,27 @@ Workflows with an independent source of calibrated target coordinates can omit t
 
 A tool-only graph can reference a perceived box's center as an input to `yam.plan_pose_step`. Supply the task's TCP offset and tool orientation for each approach, grasp, or placement stage. Feed each planned delta directly into `yam.adjust_pose` if needed, then plan again from measured completion before commanding another step. The planner computes a local pose step. The native motion tool validates and builds the packet.
 
+## Author a workflow candidate
+
+The authoring command uses GaP's Vertex completion client for a coordinator call and one call per subgraph. It supplies a JSON contract built from the same tool signatures registered by the YAM runner. The command validates the result through the pinned GaP loader and the runner's launch validator before writing the candidate file. The authoring process has schema-only tool descriptors and runs separately from the playground.
+
+```sh
+bash tools/run.sh -m blupe_gap.author catalog
+bash tools/run.sh -m blupe_gap.author validate /path/to/workflow.json
+```
+
+For generation, install the [Vertex dependencies](requirements-codegen.txt) in the Python environment and configure Google Application Default Credentials for an authorized Vertex-enabled project. Both roles default to Gemini 3.1 Flash-Lite in the global location. The task file supplies the reviewed station, arm, scene, TCP geometry and outcome checks.
+
+```sh
+python -m pip install -r requirements-codegen.txt
+bash tools/run.sh -m blupe_gap.author generate \
+  --project-id "$BLUPE_GAP_VERTEX_PROJECT" \
+  --task-file /path/to/reviewed-task.txt \
+  --output /path/to/candidate/workflow.json
+```
+
+The artifact records the requested model, and the command prints its SHA-256. Review the candidate against the actual task and station before installing it as the playground's configured workflow.
+
 ## Run the standalone playground
 
 The launcher uses the native BluPe queue, live viewer, Run, Stop and replay controls. The runs table makes replay browsing available without an embedding model. The launcher runs the offline suite before starting Uvicorn on loopback. The public deployment needs an HTTPS reverse proxy. Command-enabled startup requires FFmpeg on the runner host.

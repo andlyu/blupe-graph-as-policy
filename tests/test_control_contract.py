@@ -1,5 +1,5 @@
 """Exercise parsed GaP workflows through the actual YAM packet generator and serializer."""
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 import gc
 import io
 from importlib.util import module_from_spec, spec_from_file_location
@@ -9,8 +9,9 @@ import math
 from pathlib import Path
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from urllib.error import HTTPError
 
 import numpy as np
@@ -27,7 +28,8 @@ from remote_yam.roboharness_control import MAX_JOINT_STEP_RAD
 from remote_yam.session import MAX_WAYPOINTS_PER_PACKET, SessionAPIError
 from remote_yam.providers import PolicyComplete
 
-from blupe_gap.policy import GraphAsPolicy
+from blupe_gap.author import MODEL, REGION, main as author_main, tool_catalog, write_candidate
+from blupe_gap.policy import GraphAsPolicy, yam_tools
 from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
 from blupe_gap.transport import GaPSessionAPI
 
@@ -227,6 +229,65 @@ class ControlContract(unittest.TestCase):
         }
         policy = self.policy("yam-1", graph)
         self.complete(policy, feedback("yam-1"))
+        self.assertEqual(self.sent, [])
+
+    def test_json_authoring_uses_the_runtime_catalog_and_produces_a_runnable_candidate(self):
+        registry = yam_tools(overhead=True, reference=True)
+        topology = {
+            "nodes": {"observe": {"type": "subgraph", "ref": "sense"},
+                      "done": {"type": "end", "status": "success"},
+                      "abort": {"type": "end", "status": "failure"}},
+            "edges": [["START", "observe"]],
+            "conditional_edges": {"observe": {"router_field": "_exit",
+                                             "mapping": {"measured": "done", "unavailable": "abort"}}},
+            "subgraphs": {"sense": {"inputs": {}, "outputs": {"cursor": "int"},
+                                   "exit": {"success_values": ["measured"]}, "on_error": "unavailable"}},
+        }
+        subgraph = {
+            "skill": "read-state", "inputs": {}, "outputs": {"cursor": {"$ref": "read.step_id"}},
+            "nodes": {"read": tool("read_state"), "measured": {"type": "noop"}},
+            "edges": [["START", "read"], ["read", "measured"], ["measured", "END"]],
+            "exit": {"success_values": ["measured"]}, "on_error": "unavailable",
+        }
+        completion = AsyncMock(side_effect=[json.dumps(topology), json.dumps(subgraph)])
+        llm_config = Mock()
+        task = self.root / "task.txt"
+        task.write_text("Read the current Robo-house state")
+        output = self.root / "candidate/workflow.json"
+        argv = ["blupe_gap.author", "generate", "--project-id", "fixture-vertex",
+                "--task-file", str(task), "--output", str(output)]
+        stdout = io.StringIO()
+        with (patch("sys.argv", argv),
+              patch.dict("sys.modules", {"gap.agent": SimpleNamespace(LlmConfig=llm_config, complete=completion)}),
+              redirect_stdout(stdout)):
+            author_main()
+        llm_config.assert_called_once_with(provider="vertex", project_id="fixture-vertex", model=MODEL,
+                                           region=REGION, temperature=.3)
+        self.assertRegex(stdout.getvalue(), r"SHA-256 [0-9a-f]{64}")
+        self.assertEqual(completion.await_count, 2)
+        for call in completion.await_args_list:
+            self.assertIn('"yam.locate_overhead_object"', call.kwargs["system"])
+            self.assertNotIn("robot.get_observation", call.kwargs["system"])
+        candidate = json.loads(output.read_text())
+        self.assertEqual(candidate["meta"]["authoring_coordinator_model_requested"], MODEL)
+        self.assertEqual(candidate["meta"]["authoring_subgraph_model_requested"], MODEL)
+        with self.assertRaises(FileExistsError):
+            write_candidate(output, candidate, registry)
+        invalid = self.root / "invalid/workflow.json"
+        for disallowed in ({"type": "tool", "tool": "robot.get_observation", "inputs": {}},
+                           {"type": "script", "script": "unavailable.py", "inputs": {}}):
+            with self.subTest(node=disallowed):
+                candidate["subgraphs"]["sense"]["nodes"]["read"] = disallowed
+                with self.assertRaises((ValueError, GraphValidationError)):
+                    write_candidate(invalid, candidate, registry)
+                self.assertFalse(invalid.exists())
+
+        station = "robot-ba8413962083809c"
+        policy = self.policy(station, json.loads(output.read_text()),
+                             overhead=ApiDepth("https://offline.invalid", robot_id=station),
+                             reference_perception=Mock(spec=ReferencePerception))
+        self.assertEqual(tool_catalog(registry), tool_catalog(policy.registry))
+        self.complete(policy, feedback(station))
         self.assertEqual(self.sent, [])
 
     def test_upstream_call_guard_fails_run_instead_of_reporting_completion(self):

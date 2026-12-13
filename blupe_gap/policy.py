@@ -6,6 +6,7 @@ from pathlib import Path
 from queue import Empty
 from threading import Event, Thread
 from time import monotonic
+from types import SimpleNamespace
 from typing import TypedDict
 from urllib.error import HTTPError
 from uuid import uuid4
@@ -14,6 +15,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from gap_core.tools import ToolRegistry
+from gap_core.tools.schema import extract_schema
 from gap_core.types import OrientedBoundingBox, Quaternion, Vec3
 from remote_yam.api_depth import ApiDepth, depth_robot_stopped, require_depth_age
 from remote_yam.api_depth_set import ApiDepthSet
@@ -131,29 +133,13 @@ class GraphAsPolicy(ProgramPacketBridge):
         self.refresh_observation = None
         self.interaction_sink = None
         self._recordings = Path(recording_root) / f"gap-{uuid4().hex}"
-        self.registry = ToolRegistry()
-        tools = (
-            (self.read_state, "Read fresh settled dual-arm YAM state in calibrated arm frames."),
-            (self.plan_pose_step, "Compute a bounded adjustment towards a target in one YAM arm base."),
-            (self.adjust_pose, "Adjust one YAM tool by at most 0.10 m and 0.5 rad."),
-            (self.set_gripper, "Set one normalized YAM gripper fraction from 0 to 1."),
-        )
         if overhead is not None:
             if overhead.robot_id != robot_id or overhead.camera != "top":
                 raise ValueError("Expected the configured station's overhead RGB-D camera")
             self._overhead_calibration = deepcopy(calibration_report)
-            tools += (
-                (self.capture_overhead_rgbd, "Capture a fresh paired RGB-D frame after settled motion."),
-                (self.project_overhead_pixel, "Measure an overhead surface point in one YAM arm base."),
-            )
-        if reference_perception is not None:
-            if overhead is None:
-                raise ValueError("Reference perception needs the calibrated overhead RGB-D camera")
-            tools += (
-                (self.locate_overhead_object, "Locate a named object as a 3D box in one selected YAM arm base."),
-            )
-        for fn, summary in tools:
-            self.registry.register_callable(f"yam.{fn.__name__}", fn, summary=summary)
+        self.registry = yam_tools(
+            self, overhead=overhead is not None, reference=reference_perception is not None,
+        )
         if workflow_path.name != "workflow.json":
             raise ValueError("A GaP artifact must be named workflow.json")
         artifact = workflow_path.read_bytes()
@@ -440,3 +426,30 @@ class GraphAsPolicy(ProgramPacketBridge):
     def trajectory_failed(self, code, message, *_args, **_kwargs):
         self._failure = f"YAM trajectory failed ({code}): {message}"
         raise RunEnded(self._failure)
+
+
+def yam_tools(policy: GraphAsPolicy | None = None, *, overhead: bool, reference: bool) -> ToolRegistry:
+    """Register live implementations or schema-only descriptors for authoring."""
+    tools = {
+        "read_state": "Read fresh settled dual-arm YAM state in calibrated arm frames.",
+        "plan_pose_step": "Compute a bounded adjustment towards a target in one YAM arm base.",
+        "adjust_pose": "Adjust one YAM tool by at most 0.10 m and 0.5 rad.",
+        "set_gripper": "Set one normalized YAM gripper fraction from 0 to 1.",
+    }
+    if overhead:
+        tools["capture_overhead_rgbd"] = "Capture a fresh paired RGB-D frame after settled motion."
+        tools["project_overhead_pixel"] = "Measure an overhead surface point in one YAM arm base."
+    if reference:
+        if not overhead:
+            raise ValueError("Reference perception needs the calibrated overhead RGB-D camera")
+        tools["locate_overhead_object"] = "Locate a named object as a 3D box in a selected YAM arm base."
+
+    registry = ToolRegistry()
+    for method, summary in tools.items():
+        name = f"yam.{method}"
+        if policy is None:
+            schema = extract_schema(SimpleNamespace(run=getattr(GraphAsPolicy, method)))
+            registry.register_rpc(name, client=None, summary=summary, schema=schema)
+        else:
+            registry.register_callable(name, getattr(policy, method), summary=summary)
+    return registry
