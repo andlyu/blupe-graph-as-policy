@@ -514,6 +514,8 @@ before any completion claim.
   requests. The [current provider preflight](CONTROL-PREFLIGHT.md#vertex-provider-preflight)
   records successful role-specific responses and both provider-reported model
   IDs, plus the offline authoring credential and version-receipt check.
+  The [checkpoint access preflight](CONTROL-PREFLIGHT.md#reference-checkpoint-access)
+  resolved SAM3 and Grounding DINO weight revisions.
   Live graph generation and deployed perception services still need
   verification. Robo-house's GPU was measured at 6 GiB, and the reference
   quickstart documents approximately 10 GB.
@@ -581,7 +583,7 @@ before any completion claim.
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [33178d2a5889e1aa0ea20baa1bd1148bddf9e892](https://github.com/andlyu/blupe-graph-as-policy/commit/33178d2a5889e1aa0ea20baa1bd1148bddf9e892).
+  [a90cf124be992f3a980ff10380284d4a527f1a3e](https://github.com/andlyu/blupe-graph-as-policy/commit/a90cf124be992f3a980ff10380284d4a527f1a3e).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):

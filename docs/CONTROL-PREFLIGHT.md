@@ -444,6 +444,28 @@ The actual Robo-house task measurements and physical verification are pending.
 
 ## Current read-only release
 
+On December 13, 2026 at 09:40:24 UTC, the public
+[GaP playground](https://graph-as-policy.54.209.185.15.sslip.io/) started
+serving [a90cf124be992f3a980ff10380284d4a527f1a3e](https://github.com/andlyu/blupe-graph-as-policy/commit/a90cf124be992f3a980ff10380284d4a527f1a3e)
+with the reviewed task setup in the runtime. The GaP service reports that
+release's source directory. The anonymous session returned `read_only: true`.
+The GaP, ER 2 and Caddy services reported active after the promotion.
+
+The exact revision passed [GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49093442587)
+and all 40 command-contract checks on the production host. The host command
+`bash tools/run.sh -m unittest discover -s tests -v` used Python 3.12.3 and the
+exact GaP, BluPe and Open Robot Skills pins. The transient unit had private
+networking and a 512 MiB memory limit. Test time was 35.859 s, command time
+was 39.59 s, and peak resident memory was 395,588 KiB. The host log SHA-256 is
+`f11c8dfe724faf2c154f9a494885e81e0cdcdd3a509016c4e284082678091ad0`.
+
+After promotion, anonymous Chrome playback displayed three advancing
+frames in the 1920 × 1080 Robo-house Observer tile. The 2560 × 1080 HLS
+stream was muted and Run was disabled. The check took 2.99 s and saved
+no footage. Physical task and replay verification are pending.
+
+### Previous read-only release
+
 On December 13, 2026 at 08:50:59 UTC, the public
 [GaP playground](https://graph-as-policy.54.209.185.15.sslip.io/) started
 serving [33178d2a5889e1aa0ea20baa1bd1148bddf9e892](https://github.com/andlyu/blupe-graph-as-policy/commit/33178d2a5889e1aa0ea20baa1bd1148bddf9e892).
@@ -503,3 +525,20 @@ before the next request. The full 38-test offline suite passed in 9.575 s.
 Live graph authoring with this credential path, authentication from the
 deployed VLM service, vision tool bundle startup, and physical task
 verification remain open.
+
+## Reference checkpoint access
+
+On December 13, 2026, two metadata requests to the checkpoint origin
+returned download redirects and identified the exact model repository
+revisions. The SAM3 request used the configured Hugging Face
+credential. Grounding DINO was reachable anonymously. The requests stopped
+at the origin and did not download files or run inference.
+
+| Model | Resolved revision | Primary asset size |
+| --- | --- | --- |
+| [SAM3](https://huggingface.co/facebook/sam3/tree/3c879f39826c281e95690f02c7821c4de09afae7) | `3c879f39826c281e95690f02c7821c4de09afae7` | `sam3.pt`, 3,450,062,241 bytes |
+| [Grounding DINO Base](https://huggingface.co/IDEA-Research/grounding-dino-base/tree/12bdfa3120f3e7ec7b434d90674b3396eccf88eb) | `12bdfa3120f3e7ec7b434d90674b3396eccf88eb` | `model.safetensors`, 933,400,872 bytes |
+
+The deployment must still record the revisions actually loaded by the
+tool bundles, confirm command-enabled Vertex authentication, and measure
+perception startup and inference on the selected compute host.
