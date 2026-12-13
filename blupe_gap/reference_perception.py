@@ -14,6 +14,8 @@ from gap_core.tools import ToolRegistry
 from gap_core.types import CameraFrame, OrientedBoundingBox, matrix_to_pose
 from remote_yam.camera_calibration import rigid
 
+from . import REFERENCE_VISION_MODEL
+
 
 SKILLS_REVISION = "752dfbd96968d4d08379f8111765efbf6457800b"
 PERCEPTION_BUNDLES = ("grounding-dino", "vlm", "sam3", "geometry")
@@ -93,9 +95,9 @@ def open_reference_perception(checkout: Path):
     if git("rev-parse", "HEAD") != SKILLS_REVISION or git("status", "--porcelain", "--untracked-files=no"):
         raise ValueError(f"Reference perception needs the unmodified Open Robot Skills revision {SKILLS_REVISION}")
     if (os.environ.get("GAP_VLM_PROVIDER") != "vertex"
-            or os.environ.get("GAP_VLM_MODEL") != "gemini-3.1-pro-preview"
+            or os.environ.get("GAP_VLM_MODEL") != REFERENCE_VISION_MODEL
             or not (os.environ.get("GAP_VLM_PROJECT_ID") or os.environ.get("GOOGLE_CLOUD_PROJECT"))):
-        raise ValueError("Configure Vertex AI and gemini-3.1-pro-preview for the reference vision tool")
+        raise ValueError(f"Configure Vertex AI and {REFERENCE_VISION_MODEL} for the reference vision tool")
 
     skills = SkillsRegistry()
     skills.discover(checkout / "skills", only=["perceiving-objects"])

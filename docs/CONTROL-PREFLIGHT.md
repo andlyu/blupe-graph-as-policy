@@ -455,3 +455,29 @@ frames in the 1920 × 1080 Robo-house Observer tile. The 2560 × 1080 HLS
 stream was muted, Run was disabled and the check saved no footage. The
 browser command took 3.10 s. Live model, command-enabled deployment and
 physical task and replay verification are pending.
+
+## Vertex provider preflight
+
+On December 13, 2026, Google Cloud reported Vertex AI disabled on the existing
+BluPe project. The researcher authorized enabling Vertex AI in that project
+and verification with two synthetic requests. The API enablement completed,
+and Service Usage confirmed Vertex AI enabled. The Generative Language API
+continued to report disabled.
+
+The diagnostic used the configured Google CLI identity and the official
+global Vertex AI endpoint. It sent one short text prompt and one generated
+64 × 64 solid-color PNG with a short prompt. Both responses reported the
+requested model ID and returned the expected answer.
+
+| Role | Requested and reported model | HTTP | Time |
+| --- | --- | --- | --- |
+| Graph generation | [`gemini-3.1-flash-lite`](https://docs.cloud.google.com/gemini/platform/models/gemini/3-1-flash-lite) | 200 | 0.966 s |
+| Reference vision | [`gemini-3.1-pro-preview`](https://docs.cloud.google.com/gemini/platform/models/gemini/3-1-pro) | 200 | 3.101 s |
+
+The command took 4.68 s. It used synthetic content only. The offline suite
+passed all 38 checks in 9.486 s under Python 3.12. Those checks cover the
+diagnostic's exact project endpoint, synthetic image and version receipts.
+
+The authoring process and the deployed VLM service still need verified credentials
+for their own execution environments. Production graph generation,
+vision tool bundle startup, and physical task verification remain open.

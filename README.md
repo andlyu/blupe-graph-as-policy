@@ -67,6 +67,12 @@ bash tools/run.sh -m blupe_gap.author generate \
 
 The artifact records the requested model, and the command prints its SHA-256. Review the candidate against the actual task and station before installing it as the playground's configured workflow.
 
+Use the Vertex diagnostic to verify both configured model roles on an authorized project. It sends one short text request and one generated color image. Its receipts record the provider-reported model version and the result of each check. Pass `--gcloud` to use the configured Google CLI identity for the diagnostic, or use Application Default Credentials.
+
+```sh
+bash tools/run.sh -m blupe_gap.vertex_preflight --project-id "$BLUPE_GAP_VERTEX_PROJECT"
+```
+
 ## Run the standalone playground
 
 The launcher uses the native BluPe queue, live viewer, Run, Stop and replay controls. The runs table makes replay browsing available without an embedding model. The launcher runs the offline suite before starting Uvicorn on loopback. The public deployment needs an HTTPS reverse proxy. Command-enabled startup requires FFmpeg on the runner host.

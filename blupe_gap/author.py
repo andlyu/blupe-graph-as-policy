@@ -12,12 +12,13 @@ from tempfile import TemporaryDirectory
 
 from gap_core.errors import GraphValidationError
 
+from . import GRAPH_GENERATION_MODEL, VERTEX_LOCATION
 from .policy import yam_tools
 from .workflow import prepare_workflow
 
 
-MODEL = "gemini-3.1-flash-lite"
-REGION = "global"
+MODEL = GRAPH_GENERATION_MODEL
+REGION = VERTEX_LOCATION
 TEMPERATURE = 0.3
 
 CONTRACT = """You are authoring a GaP v3 robot workflow for BluPe's bounded YAM runner.

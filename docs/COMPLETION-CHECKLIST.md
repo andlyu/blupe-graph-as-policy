@@ -506,10 +506,13 @@ before any completion claim.
   versus actually resolved identifiers, unresolved aliases and website evidence):
   On December 12, 2026, the coordinating preflight loaded the upstream
   generation configuration and received HTTP 403 `SERVICE_DISABLED` for
-  the selected Vertex AI configuration. Live graph generation remains pending
-  a Vertex-enabled project with account access. Robo-house's GPU was
-  measured at 6 GiB, below the reference quickstart's approximately 10 GB.
-  The resolved perception environment and task performance remain unverified.
+  the selected Vertex AI configuration. On December 13, the researcher
+  authorized enabling Vertex AI in the existing project and two synthetic
+  requests. The [current provider preflight](CONTROL-PREFLIGHT.md#vertex-provider-preflight)
+  records successful role-specific responses and both provider-reported model
+  IDs. Live graph generation and deployed perception services still need
+  verification. Robo-house's GPU was measured at 6 GiB, and the reference
+  quickstart documents approximately 10 GB.
 - Final verification (reviewer/date, tested website URL and deployed revision,
   physical run reference):
 - Final checklist review (evidence for every item, replay links/timings, unmet
@@ -613,8 +616,8 @@ before any completion claim.
   / `B_home`, queue/GPU overlap `O_run`, excluded union, adjusted calculations and
   exception outcome if applicable (otherwise "none"):
 - Timed screen recording / matching physical run evidence and clock correlation:
-- Remaining gaps: Live provider and model validation, a GPU deployment of the
-  reference tool bundles, representative task workflow,
+- Remaining gaps: Live graph generation, deployed reference vision access and
+  GPU tool bundles, representative task workflow,
   repeat release checks after any runtime or validator change, deployed station predictive-safety evidence,
   command-enabled UI and identity verification, confirmed station/task scope, physical execution
   and task outcome, matched run timing, recordings, and live and historical
