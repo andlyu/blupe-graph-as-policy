@@ -31,7 +31,7 @@ from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
 from .keyboard_rgbd import KeyboardNotFound, measure_keyboard_surface
-from .marker_reach import check_marker_route, check_marker_targets
+from .marker_reach import check_marker_route, check_marker_targets, resolve_pickup_pitch
 from .marker_rgbd import MARKER_NAMES, MARKER_RGBD, MarkerNotFound, locate_green_marker
 from .reference_perception import ReferencePerception, ReferencePerceptionUnavailable, reference_camera
 from .task_setup import (
@@ -359,6 +359,10 @@ class GraphAsPolicy(ProgramPacketBridge):
                 setup.pop("placement_roll_rad", 0.),
             )
             try:
+                if "pickup_pitch_limit_rad" in setup:
+                    angle = resolve_pickup_pitch(self._control, setup, marker, self._check_cancelled)
+                    self._report("executing_workflow", "Selected pickup pitch from the reviewed range.",
+                                 pickup_pitch_rad=angle)
                 targets = check_marker_targets(self._control, setup, marker, measured)
                 # _overhead_snapshot just reconciled the measured state and frame.
                 check_marker_route(self._control, self._observation, setup, targets, self._check_cancelled)

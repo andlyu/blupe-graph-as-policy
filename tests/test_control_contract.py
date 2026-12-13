@@ -32,7 +32,7 @@ from remote_yam.providers import PolicyComplete
 from blupe_gap.author import (
     MODEL, REGION, UNBOUND_SETUP, bind_candidate, main as author_main, tool_catalog, write_candidate,
 )
-from blupe_gap.marker_reach import check_marker_route, describe_reach
+from blupe_gap.marker_reach import _pad_heights, check_marker_route, describe_reach
 from blupe_gap.marker_rgbd import MARKER_RGBD
 from blupe_gap.policy import GraphAsPolicy, ObjectObservation, yam_tools
 from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
@@ -1304,7 +1304,7 @@ class ControlContract(unittest.TestCase):
     def test_marker_route_checked_from_home_through_withdrawal_before_first_packet(self):
         station = "robot-ba8413962083809c"
         report = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_bytes())
-        # Rounded Robo-house image geometry. Only the alternate cases raise the marker by 35 mm.
+        # Rounded Robo-house image geometry with synthetic alternate marker heights.
         marker = {"center": dict(x=.275, y=-.0753, z=.00745),
                   "extent": dict(x=.059, y=.0123, z=.00693),
                   "orientation": dict(x=0., y=0., z=.756973693, w=-.653445352)}
@@ -1316,7 +1316,11 @@ class ControlContract(unittest.TestCase):
         for case, expected in (("table", "grasp target"), ("center", "release"),
                                ("short withdrawal", "withdraw"), ("overhang", "overhang"),
                                ("clearance", "gripper could intersect"), ("crooked", "misaligned"),
-                               ("near edge", None), ("runner", None), ("lease changed", "Session changed")):
+                               ("near edge", None), ("runner", None), ("lease changed", "Session changed"),
+                               ("pitch", None), ("pitch reverse", "release"), ("pitch insufficient", "center"),
+                               ("pitch support", "support"), ("pitch low", "center"),
+                               ("pitch missed", "misaligned"), ("pitch thin", "opening"),
+                               ("pitch deeper", None), ("pitch below workspace", "grasp target")):
             with self.subTest(case=case):
                 setup = reviewed_setup(station, report["calibration_id"], arm="left")
                 del setup["box_interior"]
@@ -1337,6 +1341,36 @@ class ControlContract(unittest.TestCase):
                         setup["release_offset_m"][1] = .11
                     if case == "crooked":
                         setup["tool_orientation"] = dict(x=1., y=0., z=0., w=0.)
+                if case.startswith("pitch"):
+                    # Below the 20.50 mm vertical floor. Model a thicker barrel on a flat support.
+                    marker["center"]["z"] = .0204
+                    marker["extent"].update(y=.0123, z=.0145)
+                    setup.update(pickup_pitch_limit_rad=-.4, pickup_surface_max_z_m=.006,
+                                 grasp_offset_m=[0., 0., .010])
+                    setup["release_offset_m"][2] = .044
+                    if case == "pitch reverse":
+                        setup["pickup_pitch_limit_rad"] = .4
+                    if case == "pitch insufficient":
+                        setup["pickup_pitch_limit_rad"] = .1
+                    if case == "pitch support":
+                        setup["pickup_surface_max_z_m"] = .014
+                    if case == "pitch low":
+                        marker["center"]["z"] = .011
+                        marker["extent"]["z"] = .00734
+                        setup["grasp_offset_m"][2] = .020
+                    if case == "pitch missed":
+                        setup["placement_roll_rad"] = 0.
+                        setup["tool_orientation"] = dict(x=1., y=0., z=0., w=0.)
+                    if case == "pitch deeper":
+                        marker["center"]["z"] = .019
+                        marker["extent"].update(y=.0165, z=.017)
+                        setup.update(pickup_pitch_limit_rad=-.5, pickup_surface_max_z_m=.0021,
+                                     grasp_offset_m=[0., 0., .0112])
+                        setup["release_offset_m"][2] = .052
+                    if case == "pitch below workspace":
+                        marker["center"]["z"] = .01999
+                    if case == "pitch thin":
+                        marker["extent"]["y"] = .004
                 bound = self.root / case / "workflow.json"
                 bind_candidate(source, bound, definitions, task_setup_sha256=task_setup_snapshot(setup)[1])
                 graph = json.loads(bound.read_bytes())
@@ -1353,8 +1387,9 @@ class ControlContract(unittest.TestCase):
 
                 # Synthetic detections only. The GaP graph and all motion planning, packet
                 # serialization, measured-step correlation and outcome checks are real.
-                lifted = {**marker, "center": {**marker["center"], "z": marker["center"]["z"] + .07}}
-                placed = {**marker, "center": dict(x=.30452, y=-.39481, z=.03345),
+                lifted = {**marker, "center": {**marker["center"], "z": marker["center"]["z"]
+                                               + setup["lift_offset_m"][2] - setup["grasp_offset_m"][2]}}
+                placed = {**marker, "center": dict(x=.30452, y=-.39481, z=.02652 + marker["extent"]["z"]),
                           "orientation": keyboard["orientation"]}
                 with (patch.object(camera, "read", side_effect=capture),
                       patch.object(DepthSnapshot, "age", return_value=.05),
@@ -1371,8 +1406,24 @@ class ControlContract(unittest.TestCase):
                         self.assertEqual(self.sent, [])
                         np.testing.assert_allclose(policy._control.ik.data.qpos[:12], initial, atol=1e-9)
                     else:
-                        if case == "runner":
+                        if case in ("runner", "pitch", "pitch deeper"):
                             self.run_marker_events(policy, state)
+                            if case.startswith("pitch"):
+                                chosen = next(e["pickup_pitch_rad"] for e in events if "pickup_pitch_rad" in e)
+                                self.assertLess(chosen, 0.)
+                                self.assertGreaterEqual(chosen, setup["pickup_pitch_limit_rad"])
+                                # Reconstruct the actual serialized closing waypoint, independently
+                                # of the requested pose. Both pads must span the observed center.
+                                point = next(pt for p in self.sent for pt in p["waypoints"]
+                                             if pt["left_gripper"] == setup["closed_fraction"])
+                                control = policy._control
+                                control.ik._forward(np.radians(point["left_joints_deg"] + point["right_joints_deg"]))
+                                position, matrix = control.ik._poses()[0]
+                                z = (position - control.bases[0])[2]
+                                self.assertGreaterEqual(z, control.bounds[0][0, 2])
+                                for low, high in _pad_heights(control, z, matrix, (point["left_gripper"],)):
+                                    self.assertLess(low, marker["center"]["z"])
+                                    self.assertGreater(high, marker["center"]["z"])
                         else:
                             for _ in range(32):
                                 try:
@@ -1417,12 +1468,16 @@ class ControlContract(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_reach_summary_cannot_combine_one_arms_height_and_the_others_horizontal_range(self):
-        left = {"centers_in_xy_bounds": True, "marker_top_m": .0129, "vertical_pad_floor_m": .0205}
-        right = {**left, "centers_in_xy_bounds": False, "marker_top_m": .04}
+        left = {"centers_in_xy_bounds": True, "marker_top_m": .01834, "marker_center_m": {"z": .011},
+                "vertical_pad_floor_m": .0205, "pad_midpoint_floor_m": .014269, "pitch_center_floor_m": .0176}
+        right = {**left, "centers_in_xy_bounds": False, "marker_top_m": .04, "marker_center_m": {"z": .029}}
         reason, message = describe_reach({"left": left, "right": right})
-        self.assertEqual(reason, "below_vertical_reach")
+        self.assertEqual(reason, "below_center_reach")
         self.assertIn("left arm", message)
-        self.assertIn("7.6 mm", message)
+        self.assertIn("6.6 mm", message)
+        self.assertIn("Neither arm", describe_reach({"left": left, "right": left})[1])
+        raised = {**left, "marker_center_m": {"z": .019}, "marker_top_m": .028}
+        self.assertEqual(describe_reach({"left": raised, "right": right})[0], "tilted_grasp_review")
         self.assertEqual(describe_reach({"left": right, "right": right})[0], "horizontal_bounds")
         right["centers_in_xy_bounds"] = True
         self.assertEqual(describe_reach({"left": left, "right": right})[0], "missing_grasp")
@@ -1443,6 +1498,31 @@ class ControlContract(unittest.TestCase):
         for roll in (-.50000001, .50000001, None, True, "0", float("nan"), float("inf")):
             with self.subTest(roll=roll), self.assertRaises(ValueError):
                 validate_task_setup({**setup, "placement_roll_rad": roll}, robot_id=station, calibration_id=calibration)
+
+    def test_pitch_range_requires_centered_keyboard_setup_and_reviewed_support(self):
+        station = "robot-ba8413962083809c"
+        calibration = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_bytes())["calibration_id"]
+        setup = reviewed_setup(station, calibration)
+        extras = dict(pickup_pitch_limit_rad=.4, pickup_surface_max_z_m=.006, placement_roll_rad=0.)
+        with self.assertRaises(ValueError):
+            validate_task_setup({**setup, **extras}, robot_id=station, calibration_id=calibration)
+        del setup["box_interior"]
+        setup.update(placement_surface=OVERHEAD_KEYBOARD, **extras)
+        digest = task_setup_snapshot(setup)[1]
+        for angle in (-.5, -.001, 0., .001, .5):
+            candidate = {**setup, "pickup_pitch_limit_rad": angle}
+            validate_task_setup(candidate, robot_id=station, calibration_id=calibration)
+            self.assertNotEqual(task_setup_snapshot(candidate)[1], digest)
+        for key in extras:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_task_setup({k: v for k, v in setup.items() if k != key},
+                                    robot_id=station, calibration_id=calibration)
+        for key, bad in (("pickup_pitch_limit_rad", [-.50000001, .50000001, None, True, "0", math.nan, math.inf]),
+                         ("pickup_surface_max_z_m", [None, False, "0", math.nan, -math.inf]),
+                         ("grasp_offset_m", [[0., .001, .01], [.001, 0., .01]])):
+            for value in bad:
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    validate_task_setup({**setup, key: value}, robot_id=station, calibration_id=calibration)
 
     def test_reviewed_setup_rejects_motion_on_the_other_arm(self):
         station = "yam-1"

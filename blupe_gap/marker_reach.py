@@ -9,6 +9,7 @@ from remote_yam.yam_gripper_reference import reference_for_model
 
 from .keyboard_rgbd import measure_keyboard_surface
 from .marker_rgbd import locate_green_marker
+from .task_setup import MAX_PICKUP_PITCH_RAD
 
 
 def _xyz(point):
@@ -30,6 +31,84 @@ def _pad_heights(control, tool_z, rotation, fractions):
         heights.append((float(tool_z + box.min(axis=0).sum() + slide.min()),
                         float(tool_z + box.max(axis=0).sum() + slide.max())))
     return heights
+
+
+def _clears_plane(reference, height, normal_in_tool, fractions):
+    """Conservative CAD boxes across the full slide, including endpoint pose error."""
+    for part in reference["nominal_cad"]["parts"].values():
+        box = np.asarray(part["closed_bounds_tool_m"])
+        for fraction in fractions:
+            shifted = box + np.asarray(part["opening_axis_tool"]) * part["travel_m"] * fraction
+            lowest = height + (shifted * normal_in_tool).min(axis=0).sum()
+            radius = np.linalg.norm(np.abs(shifted).max(axis=0))
+            if lowest <= .002 + .01 * radius:
+                return False
+    return True
+
+
+def _centered_span(reference, matrix, marker_axes, extent, offset, fractions):
+    """Both contact pads must span the center height and straddle the barrel.
+
+    The marker's long axis is aligned with tool X before pitching about Y.
+    Check both ends of each pad slide, so a union across openings cannot pass.
+    """
+    along, across = marker_axes[:, 0] @ matrix, marker_axes[:, 1] @ matrix
+    for bounds, axis in zip(reference["closed_pad_bounds_tool_m"], reference["pad_opening_axes_tool"], strict=True):
+        for index, fraction in enumerate(fractions):
+            box = np.asarray(bounds) + np.asarray(axis) * reference["per_jaw_travel_m"] * fraction
+            error = .002 + .01 * np.linalg.norm(np.abs(box).max(axis=0))
+            heights = box * matrix[2]
+            if (offset + heights.min(axis=0).sum() > -error or
+                    offset + heights.max(axis=0).sum() < error):
+                return False
+            if np.abs(box * along).max(axis=0).sum() + error > extent[0]:
+                raise InputRejected("The pad extends past the ends of the observed marker")
+            side = box * across
+            lo, hi = side.min(axis=0).sum(), side.max(axis=0).sum()
+            if index == 0:
+                if max(abs(lo), abs(hi)) + error >= extent[1]:
+                    raise InputRejected("The reviewed closed opening cannot pinch this marker")
+            elif lo <= extent[1] + error and hi >= -extent[1] - error:
+                raise InputRejected("The reviewed opening is too narrow to clear this marker")
+    return True
+
+
+def resolve_pickup_pitch(control, setup, marker, cancelled):
+    """Resolve an opt-in signed tilt range on a private setup copy, before route validation."""
+    limit = setup.pop("pickup_pitch_limit_rad")
+    surface = setup.pop("pickup_surface_max_z_m")
+    lower, upper = control.bounds[ARMS.index(setup["arm"])]
+    target = _xyz(marker["center"]) + setup["grasp_offset_m"]
+    if not np.all(np.isfinite(target) & (target >= lower) & (target <= upper)):
+        raise InputRejected("The grasp target is outside the existing YAM workspace")
+    reference = reference_for_model(control.ik, control.robot_id)
+    if not reference.get("available"):
+        raise InputRejected("No matching nominal gripper geometry for this station")
+    grasp = Rotation.from_quat([setup["tool_orientation"][k] for k in "xyzw"])
+    release = Rotation.from_quat([setup["placement_tool_orientation"][k] for k in "xyzw"])
+    axes = Rotation.from_quat([marker["orientation"][k] for k in "xyzw"]).as_matrix()
+    if (grasp.as_matrix()[2, 2] > -np.cos(.01) or
+            abs(grasp.as_matrix()[:, 0] @ axes[:, 0]) < np.cos(.01)):
+        raise InputRejected("The vertical pickup frame is misaligned with the marker")
+    fractions = (setup["closed_fraction"], setup["open_fraction"])
+    extent = _xyz(marker["extent"])
+    support = max(surface, marker["center"]["z"] - extent[2])
+    # Sample no coarser than the graph's orientation tolerance, including the
+    # exact signed endpoint. Never adjust the TCP, stroke or reviewed limits.
+    for angle in np.linspace(0., limit, int(np.ceil(abs(limit) / .01)) + 1):
+        cancelled()
+        pitch = Rotation.from_rotvec([0., angle, 0.])
+        matrix = (grasp * pitch).as_matrix()
+        if not _centered_span(reference, matrix, axes, extent, setup["grasp_offset_m"][2], fractions):
+            continue
+        if not _clears_plane(reference, target[2] - support, matrix[2], fractions):
+            raise InputRejected("The tilted gripper could intersect the pickup support")
+        # Right-compose both frames so the relative rotation of the held pen
+        # remains exactly the reviewed yaw and placement roll.
+        for key, frame in (("tool_orientation", grasp), ("placement_tool_orientation", release)):
+            setup[key] = dict(zip("xyzw", (frame * pitch).as_quat().tolist(), strict=True))
+        return float(angle)
+    raise InputRejected("Neither straight nor reviewed tilted pads reach the marker center")
 
 
 def check_marker_targets(control, setup, marker, keyboard):
@@ -67,15 +146,9 @@ def check_marker_targets(control, setup, marker, keyboard):
     # the measured keyboard frame. Include the pose planner's endpoint errors.
     reference = reference_for_model(control.ik, control.robot_id)
     normal = surface[:, 2]
-    z = normal @ release
-    for part in reference["nominal_cad"]["parts"].values():
-        box = np.asarray(part["closed_bounds_tool_m"])
-        for fraction in (setup["closed_fraction"], setup["open_fraction"]):
-            shifted = box + np.asarray(part["opening_axis_tool"]) * part["travel_m"] * fraction
-            lowest = normal @ setup["release_offset_m"] + (shifted * z).min(axis=0).sum()
-            radius = np.linalg.norm(np.abs(shifted).max(axis=0))
-            if lowest <= .002 + .01 * radius:
-                raise InputRejected("The gripper could intersect the keyboard while opening")
+    if not _clears_plane(reference, normal @ setup["release_offset_m"], normal @ release,
+                         (setup["closed_fraction"], setup["open_fraction"])):
+        raise InputRejected("The gripper could intersect the keyboard while opening")
     return targets
 
 
@@ -123,32 +196,66 @@ def check_marker_route(control, state, setup, targets, cancelled):
         ik._forward(seed)
 
 
+def _pad_midpoint_limits(control):
+    """An optimistic limit for a centered pinch, independent of wrist direction.
+
+    At a shared opening fraction, the midpoints of any two opposing pad points
+    form a box. Its farthest corner bounds the vertical projection under every
+    rotation. The norm is convex along the slide, so check both stroke ends.
+    """
+    ref = reference_for_model(control.ik, control.robot_id)
+    if not ref.get("available"):
+        raise InputRejected("No matching nominal gripper geometry for this station")
+    mid = np.mean(ref["closed_pad_bounds_tool_m"], axis=0)
+    travel = np.mean(ref["pad_opening_axes_tool"], axis=0) * ref["per_jaw_travel_m"]
+    corners = np.array([np.abs(mid + travel * f).max(axis=0) for f in (0., 1.)])
+    radius = np.linalg.norm(corners, axis=1).max()
+    # Also bound the actual pitch search. Permit the full initial 0.01 rad
+    # alignment tolerance, then reserve at least its 2 mm translation error.
+    horizontal = np.linalg.norm(corners[:, :2], axis=1)
+    vertical = corners[:, 2]
+    tilt = np.minimum(np.arctan2(horizontal, vertical), MAX_PICKUP_PITCH_RAD + .01)
+    projected = horizontal * np.sin(tilt) + vertical * np.cos(tilt)
+    return float(radius), float(projected.max() - .002)
+
+
 def describe_reach(arms):
     """Explain only constraints measured on the same arm in one overhead frame."""
     candidates = [(side, arm) for side, arm in arms.items() if arm["centers_in_xy_bounds"]]
     if not candidates:
         return "horizontal_bounds", "Neither arm covers both centers horizontally."
-    side, best = min(candidates, key=lambda item: item[1]["vertical_pad_floor_m"] - item[1]["marker_top_m"])
+    side, best = min(candidates, key=lambda item: item[1]["pitch_center_floor_m"] - item[1]["marker_center_m"]["z"])
     floor = 1000 * best["vertical_pad_floor_m"]
-    top = 1000 * best["marker_top_m"]
-    if top < floor:
-        return "below_vertical_reach", (
-            f"For the {side} arm, the marker top is about {top:.1f} mm and the lowest straight-down pad height is "
-            f"{floor:.1f} mm. Gap {floor - top:.1f} mm. Both heights use the arm base as zero. "
+    center = 1000 * best["marker_center_m"]["z"]
+    limit = 1000 * best["pad_midpoint_floor_m"]
+    pitch_floor = 1000 * best["pitch_center_floor_m"]
+    if center < pitch_floor:
+        who = "Neither arm can" if len(candidates) == 2 else f"The {side} arm cannot"
+        return "below_center_reach", (
+            f"{who} reach the estimated center at {center:.1f} mm above the arm base. "
+            f"Straight-down pads stop at {floor:.1f} mm. The tilt planner needs at least "
+            f"{pitch_floor:.1f} mm, a gap of {pitch_floor - center:.1f} mm. "
+            f"The ideal two-pad limit at any angle is {limit:.1f} mm. "
             "Check camera alignment or raise the marker on a stable support."
         )
+    if center < floor:
+        return "tilted_grasp_review", (
+            f"The marker center is {floor - center:.1f} mm below straight-down reach on the {side} arm. "
+            "A tilted pickup needs verified calibration, a reviewed tilt range and clearance checks."
+        )
     return "missing_grasp", (
-        f"The {side} arm passes the height and horizontal checks. "
+        f"The {side} arm passes the center height and horizontal checks. "
         "Physical pickup still needs verified calibration and a bound grasp plan."
     )
 
 
 def inspect_marker_scene(control, snapshot, calibration_id):
-    """One paired frame, both bases. A vertical reach screen only, without offsets."""
+    """One paired frame, both bases. Screen nominal reach without planning motion."""
     if (snapshot.metadata["robot_id"] != control.robot_id or snapshot.metadata["camera"] != "top"
             or snapshot.metadata["calibration_id"] != calibration_id):
         raise ValueError("Camera frame does not match the configured station")
     require_depth_age(snapshot.age())
+    radius, pitched = _pad_midpoint_limits(control)
     arms = {}
     for arm, (lower, upper) in zip(ARMS, control.bounds, strict=True):
         marker = locate_green_marker(snapshot, arm)
@@ -164,6 +271,9 @@ def inspect_marker_scene(control, snapshot, calibration_id):
             "keyboard_size_m": [2 * v for v in keyboard["half_extents_m"]],
             "marker_top_m": top, "vertical_pad_floor_m": pad_floor,
             "below_vertical_reach": top < pad_floor,
+            "pad_midpoint_floor_m": float(lower[2] - radius),
+            "pitch_center_floor_m": float(lower[2] - pitched),
+            "below_center_reach": bool(marker["center"]["z"] < lower[2] - pitched),
             "centers_in_xy_bounds": bool(np.all((centers_xy >= lower[:2]) & (centers_xy <= upper[:2]))),
         }
     require_depth_age(snapshot.age())
@@ -172,4 +282,4 @@ def inspect_marker_scene(control, snapshot, calibration_id):
             "captured_at": snapshot.metadata["captured_at"], "robot_id": control.robot_id,
             "calibration_id": calibration_id, "arms": arms,
             "calibration_status": snapshot.calibration["quality"].get("status"),
-            "scope": "nominal_vertical_reach_only"}
+            "scope": "nominal_pad_reach_only"}

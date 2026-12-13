@@ -146,8 +146,11 @@ an email address.
 
 Choose **Check pen and keyboard** below the task prompt to inspect a fresh
 overhead RGB-D frame. No file or queue entry is needed. This check estimates
-whether the pen is below the nominal straight-down reach of the pads and
-compares the horizontal positions of both centers to each arm's limits.
+the pen center and compares both centers with each arm's horizontal limits.
+It reports straight-down pad reach, the most optimistic center height for
+the tilt planner and the absolute midpoint bound for any wrist angle. All
+heights use the selected arm base as zero. An estimated center above a
+bound still needs a feasible grasp, release and withdrawal.
 It sends no robot commands and saves no images. It cannot validate the camera
 alignment, force, contact or clearance of a moving arm. A physical run takes
 a fresh observation after admission and Home.
@@ -180,6 +183,28 @@ at the actual release offset, nominal gripper clearance above the keys,
 and inverse kinematics from the measured pose through withdrawal. Stop
 interrupts the check. This geometric screen cannot certify physical contact
 or the route. The runner still validates each packet against fresh feedback.
+
+For a lower marker, the overhead keyboard setup can opt into a bounded
+search for a tilted grip. Supply all three settings in the bound setup.
+
+- `pickup_pitch_limit_rad` specifies one reviewed direction and endpoint
+  from −0.5 to 0.5 rad about tool Y. The graph starts straight down and
+  checks pitches at intervals of at most 0.01 rad, including the endpoint.
+- `pickup_surface_max_z_m` is the surveyed upper bound on the surface
+  under the entire gripper in the chosen arm base, including uncertainty.
+  The observed bottom of the marker can only raise that clearance plane.
+- `placement_roll_rad` sets the reviewed placement roll, including explicit
+  zero for no roll.
+
+This option requires a vertical starting orientation with tool X aligned
+to the pen and a centered XY grasp offset. It chooses the first pitch
+whose two pads span the measured center height across the stroke. It
+checks opening width, pad length and nominal clearance of the whole gripper
+at pickup and release. It applies the same pitch to both tool orientations
+so the pen retains its planned rotation. A failed check or route stops
+before the first command. The search never moves a target to fit a limit.
+Changes require rebinding the workflow. The camera-only website accepts
+no pitch or support overrides from visitors.
 
 Alternatively, a reviewed fixed placement surface can be supplied as an object.
 Its `center` is the center of the keyboard area on the support plane. The

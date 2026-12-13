@@ -19,6 +19,7 @@ class PlacementSurface(TypedDict):
 
 
 OVERHEAD_KEYBOARD = "overhead_keyboard"
+MAX_PICKUP_PITCH_RAD = .5
 
 
 class _PickAndPlaceSetup(TypedDict):
@@ -59,12 +60,19 @@ class RolledKeyboardSetup(CameraSurfaceTaskSetup):
     placement_roll_rad: float
 
 
-TaskSetup = BoxTaskSetup | SurfaceTaskSetup | CameraSurfaceTaskSetup | RolledKeyboardSetup
+class PitchedKeyboardSetup(RolledKeyboardSetup):
+    pickup_pitch_limit_rad: float
+    pickup_surface_max_z_m: float
+
+
+TaskSetup = BoxTaskSetup | SurfaceTaskSetup | CameraSurfaceTaskSetup | RolledKeyboardSetup | PitchedKeyboardSetup
 
 
 def _setup_fields(setup):
     if (isinstance(setup, dict) and setup.get("placement_surface") == OVERHEAD_KEYBOARD
             and "placement_roll_rad" in setup):
+        if "pickup_pitch_limit_rad" in setup:
+            return PitchedKeyboardSetup.__annotations__
         return RolledKeyboardSetup.__annotations__
     kind = SurfaceTaskSetup if isinstance(setup, dict) and "placement_surface" in setup else BoxTaskSetup
     return kind.__annotations__
@@ -96,6 +104,12 @@ def validate_task_setup(setup: TaskSetup, *, robot_id: str, calibration_id: str)
         # The run checks the measured extent before enabling the approach.
         if "placement_roll_rad" in setup:
             number(setup["placement_roll_rad"], "placement_roll_rad", -.5, .5)
+        if "pickup_pitch_limit_rad" in setup:
+            number(setup["pickup_pitch_limit_rad"], "pickup_pitch_limit_rad",
+                   -MAX_PICKUP_PITCH_RAD, MAX_PICKUP_PITCH_RAD)
+            number(setup["pickup_surface_max_z_m"], "pickup_surface_max_z_m")
+            if any(setup["grasp_offset_m"][:2]):
+                raise ValueError("Pitch search requires a centered pickup in XY")
     elif "placement_surface" in setup:
         surface = setup["placement_surface"]
         fields(surface, PlacementSurface.__annotations__)

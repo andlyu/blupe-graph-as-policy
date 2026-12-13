@@ -509,7 +509,8 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
                          {**runner, "email": "test@example.invalid"}, {**runner, "arm": "left"}):
                 self.assertEqual((await self.request("POST", path, payload=body))[0], 400)
             read.assert_not_called()
-            for depth, expected in ((925, "below_vertical_reach"), (895, "missing_grasp"),
+            for depth, expected in ((930, "below_center_reach"), (921, "tilted_grasp_review"),
+                                    (895, "missing_grasp"),
                                     (0, "scene_unresolved"), (None, "camera_unavailable")):
                 self.app._next_scene_check = 0.
                 native = np.full((height, width), 900, dtype=np.uint16)
@@ -527,7 +528,8 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(receipt["status"], "stopped")
                 self.assertEqual(len(receipt["steps"]), 1 if depth is None else 2)
                 self.assertTrue(receipt["steps"][0]["name"].endswith("capture_initial"))
-                if expected == "below_vertical_reach":
+                if expected == "below_center_reach":
+                    self.assertIn("14.3 mm", receipt["stop"]["detail"])
                     self.assertIn("20.5 mm", receipt["stop"]["detail"])
                     self.assertIn("arm base", receipt["stop"]["detail"])
                 self.assertNotRegex(body, rb"email|private error|lease_id|session_id|csrf")
@@ -560,7 +562,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         with (patch.object(visitor.controller, "join_and_run") as admit,
               patch.object(self.app.replays, "start") as recorder,
               patch("blupe_gap.playground.ApiDepth.read") as read):
-            for depth, age, expected in ((925, .1, 200), (895, .1, 200), (895, 4., 503), (0, .1, 422)):
+            for depth, age, expected in ((930, .1, 200), (921, .1, 200), (895, .1, 200), (895, 4., 503), (0, .1, 422)):
                 with self.subTest(depth=depth, age=age):
                     self.app._next_scene_check = 0.
                     native = np.full((height, width), 900, dtype=np.uint16)
@@ -571,11 +573,14 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(status, expected, body)
                     if expected == 200:
                         result = json.loads(body)
-                        self.assertEqual(result["scope"], "nominal_vertical_reach_only")
+                        self.assertEqual(result["scope"], "nominal_pad_reach_only")
                         self.assertEqual(set(result["arms"]), {"left", "right"})
                         for side, arm in result["arms"].items():
                             self.assertAlmostEqual(arm["vertical_pad_floor_m"], .0205, places=5)
-                            self.assertEqual(arm["below_vertical_reach"], depth == 925)
+                            self.assertEqual(arm["below_vertical_reach"], depth >= 921)
+                            self.assertAlmostEqual(arm["pad_midpoint_floor_m"], .014269, places=6)
+                            self.assertAlmostEqual(arm["pitch_center_floor_m"], .0176, delta=.0001)
+                            self.assertEqual(arm["below_center_reach"], depth == 930)
                             # This fixture places the marker outside the right arm's Y limit.
                             self.assertEqual(arm["centers_in_xy_bounds"], side == "left")
                         self.assertNotIn("rgb", result)
