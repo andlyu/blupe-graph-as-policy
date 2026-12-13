@@ -755,3 +755,20 @@ lasted about 9 min 57 s at the quoted `$0.69/hour`, or about `$0.11` in
 estimated compute. The billing record was pending at teardown. The public
 playground remains read-only pending its command deployment and physical
 task and replay verification.
+
+### Public Run gate and selected Robo-house calibration
+
+On December 13, 2026, the deployed session endpoint returned HTTP 200 with
+`read_only: true` and the task “Put the block in the box at Robo-house.”
+That setting disables Run before queue admission. In the same check the
+station returned `queue_ready: true` while idle.
+
+Robo-house already has an overhead camera-to-arm calibration for both arms.
+The live matrices for
+`40a9220259748447f0564404fbc0aa40e236786182992895cef9ee0e51f88f11`
+matched the saved October 1 camera-fit profile exactly. The report records
+five within-session held-out folds per arm and no fit failures. It labels
+the overhead transforms provisional and records a 17.13 mm / 1.65 degree
+disagreement between the independent fit inputs. That number measures
+agreement between fits. An independent check near the intended grasp and
+placement is still needed to establish accuracy for this task.
