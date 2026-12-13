@@ -61,6 +61,58 @@
       "hardware_motion_sent": false,
       "simulation_id": "angled",
       "review_path": "/simulation/marker-on-keyboard/angled"
+    },
+    {
+      "runner_name": "Andrew",
+      "task": "Place the green marker onto the keyboard at Robo-house.",
+      "model": "Graph-as-Policy",
+      "candidate_workflow_sha256": "c7105357a95dd2dcb6bd4c4bf3f8a25515174502614d73312df2d25b87debeb2",
+      "arm": "left",
+      "support_height_m": 0.035,
+      "split_support": true,
+      "marker_length_m": 0.135,
+      "marker_yaw_deg": 0.0,
+      "pickup_offset_m": 0.015,
+      "keyboard_offset_m": [
+        -0.095,
+        0.075
+      ],
+      "release_height_m": 0.035,
+      "withdraw_height_m": 0.067,
+      "withdraw_retraction_m": 0.054,
+      "simulated_commands": 15,
+      "simulated_seconds": 10.399999999999867,
+      "verified_grasp": true,
+      "verified_placement": true,
+      "hardware_motion_sent": false,
+      "simulation_id": "raised-nominal",
+      "review_path": "/simulation/marker-on-keyboard/raised-nominal"
+    },
+    {
+      "runner_name": "Andrew",
+      "task": "Place the green marker onto the keyboard at Robo-house.",
+      "model": "Graph-as-Policy",
+      "candidate_workflow_sha256": "c7105357a95dd2dcb6bd4c4bf3f8a25515174502614d73312df2d25b87debeb2",
+      "arm": "left",
+      "support_height_m": 0.035,
+      "split_support": true,
+      "marker_length_m": 0.13789165,
+      "marker_yaw_deg": -16.681713,
+      "pickup_offset_m": 0.019,
+      "keyboard_offset_m": [
+        -0.095,
+        0.075
+      ],
+      "release_height_m": 0.035,
+      "withdraw_height_m": 0.067,
+      "withdraw_retraction_m": 0.054,
+      "simulated_commands": 14,
+      "simulated_seconds": 9.839999999999879,
+      "verified_grasp": true,
+      "verified_placement": true,
+      "hardware_motion_sent": false,
+      "simulation_id": "raised-angled",
+      "review_path": "/simulation/marker-on-keyboard/raised-angled"
     }
   ],
   "previous_detector": {

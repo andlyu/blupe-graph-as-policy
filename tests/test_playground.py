@@ -496,13 +496,20 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(shutil.rmtree, self.app.root, True)
 
         self.assertIn(REVIEW_PATH.encode(), (await self.request("GET", "/"))[2])
-        self.assertEqual((await self.request("GET", REVIEW_PATH))[0], 200)
-        for slug, duration, commands in (("nominal", b"10.40 s", b"15"), ("angled", b"9.84 s", b"14")):
+        status, _, default = await self.request("GET", REVIEW_PATH)
+        self.assertEqual(status, 200)
+        self.assertIn(b'/raised-nominal" aria-current="page"', default)
+        for slug, height, duration, commands in (
+            ("raised-nominal", b"35", b"10.40 s", b"15"), ("raised-angled", b"35", b"9.84 s", b"14"),
+            ("nominal", b"25", b"10.40 s", b"15"), ("angled", b"25", b"9.84 s", b"14"),
+        ):
             status, headers, body = await self.request("GET", f"{REVIEW_PATH}/{slug}")
             self.assertEqual(status, 200)
             self.assertEqual(headers[b"content-type"], b"text/html; charset=utf-8")
             self.assertIn(b"Marker placement simulation", body)
             self.assertIn(f'/{slug}" aria-current="page"'.encode(), body)
+            self.assertIn(b"two " + height + b" mm supports", body)
+            self.assertEqual(b"/staging-evidence.json" in body, slug.startswith("raised-"))
             self.assertIn(duration, body)
             self.assertIn(b"<dd>" + commands + b"</dd>", body)
             for index in range(1, 5):
@@ -517,8 +524,13 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         status, _, raw = await self.request("GET", f"{REVIEW_PATH}/results.json")
         self.assertEqual(status, 200)
         results = json.loads(raw)
+        self.assertEqual({r["simulation_id"] for r in results["simulated_rollouts"]},
+                         {"nominal", "angled", "raised-nominal", "raised-angled"})
         self.assertTrue(all(run["verified_placement"] and not run["hardware_motion_sent"]
                             for run in results["simulated_rollouts"]))
+        status, _, staging = await self.request("GET", f"{REVIEW_PATH}/staging-evidence.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(staging)["staging_candidate"]["end_support_height_m"], .035)
         self.assertEqual((await self.request("GET", f"{REVIEW_PATH}/missing.webp"))[0], 404)
         self.assertEqual((await self.request("POST", "/api/run"))[0], 401)
         session = await self.connect()
