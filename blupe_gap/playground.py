@@ -1,22 +1,53 @@
 """Plug the provider into the native BluPe playground with a configured workflow."""
 
+import asyncio
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
+import playground as native_playground
 from gap_core.errors import PipelineError
 from playground import HostedRunner, RequestError
 from remote_yam.api_depth import ApiDepth
 from remote_yam.controller_workspace import workspace_for_robot
+from remote_yam.integration_runs import IntegrationRuns
+from remote_yam.roboharness_replay import API as PUBLIC_CAMERA_ORIGIN, PublicCameraReplay
 
 from . import APPROACH, PROVIDER
 from .policy import GraphAsPolicy
 from .transport import GaPSessionAPI
 
 
+def _native_script() -> bytes:
+    # Native operator contact includes personal contact text. Use the native
+    # request/notification flow with an application-level status message.
+    source = (Path(native_playground.__file__).parent / "static/hosted.js").read_bytes()
+    start = source.index(b"    if ($('message').querySelector(", source.index(b"  function operatorContact()"))
+    end = source.index(b"\n  }\n  function applicationContext()", start)
+    source = source[:start] + b"    message('Operator attention needed. Check the station status for updates.');" + source[end:]
+    changes = (
+        (b"else showInlineRunStage(state.status);", b"else showInlineRunStage(state.status, false, state);"),
+        (b"function showInlineRunStage(status, initial = false)",
+         b"function showInlineRunStage(status, initial = false, state = null)"),
+        (b"inlineRunStage = ['queued', 'preparing', 'running'].includes(status) ? $('queueGuidance').textContent : '';",
+         b"inlineRunStage = window.yamApplication?.inlineRunStage?.(state) || "
+         b"(['queued', 'preparing', 'running'].includes(status) ? $('queueGuidance').textContent : '');"),
+    )
+    for original, replacement in changes:
+        if source.count(original) != 1:
+            raise RuntimeError("The pinned BluPe inline status hook changed")
+        source = source.replace(original, replacement)
+    return source
+
+
 class GaPPlayground(HostedRunner):
     def __init__(self, *, workflow_path: Path, task: str, calibration_id: str,
-                 underlying_models: dict, session_api: str, robot_id: str, **kwargs):
-        if not session_api or not workspace_for_robot(robot_id):
+                 underlying_models: dict, session_api: str, robot_id: str,
+                 state_root: Path, **kwargs):
+        parsed = urlsplit(session_api)
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
+                or not workspace_for_robot(robot_id)):
             raise ValueError("A supported BluPe YAM station and session backend are required")
         if not workflow_path.is_file() or not task.strip() or not calibration_id:
             raise ValueError("Configure the reviewed workflow, task and station calibration")
@@ -24,12 +55,44 @@ class GaPPlayground(HostedRunner):
         self.task_prompt = task.strip()
         self.calibration_id = calibration_id
         self.underlying_models = underlying_models.copy()
-        self.depth = ApiDepth(kwargs.get("camera_origin") or session_api, robot_id=robot_id)
+        state_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.depth = ApiDepth(PUBLIC_CAMERA_ORIGIN, robot_id=robot_id)
+        self.replays = PublicCameraReplay(
+            state_root / "replays", robot_id=robot_id, origin=PUBLIC_CAMERA_ORIGIN, model=APPROACH,
+        )
+        self._hosted_script = _native_script()
         super().__init__(
-            session_api=session_api, robot_id=robot_id,
+            session_api=session_api, robot_id=robot_id, camera_origin=PUBLIC_CAMERA_ORIGIN,
+            metadata_root=state_root,
             api_factory=lambda: GaPSessionAPI(session_api, robot_id=robot_id, supports_trajectories=True),
             extra_providers={PROVIDER: self.make_provider}, default_provider=PROVIDER, **kwargs,
         )
+        self.past_runs = IntegrationRuns(self.past_runs, [{
+            "database": str(self.run_names.path), "replay_root": str(self.replays.root),
+            "robot_id": self.robot_id,
+        }])
+
+    async def maintenance(self):
+        await asyncio.to_thread(self.replays.recover_pending)
+        await super().maintenance()
+
+    def page(self):
+        native = super().page()
+        marker = b'<script src="/static/hosted.js?'
+        if native.count(marker) != 1:
+            raise RuntimeError("The pinned BluPe playground asset hook changed")
+        return native.replace(marker, b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker)
+
+    async def public_extension(self, scope, receive, send, headers):
+        if scope["method"] == "GET":
+            if scope["path"] == "/static/graph-as-policy.js":
+                asset = Path(__file__).with_name("playground.js").read_bytes()
+                await self.respond(send, 200, asset, "text/javascript; charset=utf-8")
+                return True
+            if scope["path"] == "/static/hosted.js":
+                await self.respond(send, 200, self._hosted_script, "text/javascript; charset=utf-8")
+                return True
+        return await super().public_extension(scope, receive, send, headers)
 
     def make_provider(self, model, directory):
         if model != APPROACH:
@@ -46,18 +109,20 @@ class GaPPlayground(HostedRunner):
 
     def validate_launch(self, visitor, payload, paid):
         super().validate_launch(visitor, payload, paid)
+        if not self.hardware_control or not self.replays.ready():
+            raise RequestError(503, "The Graph-as-Policy runner is unavailable. Check station and replay readiness.")
         if payload.get("provider") != PROVIDER or payload.get("model") != APPROACH:
             raise RequestError(400, "Choose Graph-as-Policy")
         prompt = payload.get("prompt")
         if not isinstance(prompt, str) or prompt.strip() != self.task_prompt:
             raise RequestError(400, "Use the task configured for this workflow")
         name, email = payload.get("runner_name"), payload.get("email")
-        if not isinstance(name, str) or name.strip().lower() in {"", "anonymous", "automated", "autonomous"}:
+        if not isinstance(name, str) or name.strip().lower() in {"", "anonymous", "automated", "autonomous", "guest"}:
             raise RequestError(400, "Confirm your name before joining")
         if (not isinstance(email, str) or email.count("@") != 1
                 or not all(email.split("@")) or len(email) > 200 or any(c.isspace() for c in email)):
             raise RequestError(400, "Confirm your email before joining")
-        if payload.get("execution_mode", "interactive") not in {"interactive", "automated_verification"}:
+        if payload.get("execution_mode", "interactive") not in ("interactive", "automated_verification"):
             raise RequestError(400, "Choose an explicit supported execution mode")
         if any(payload.get(key) for key in ("api_key", "endpoint", "executor", "email_run_video")):
             raise RequestError(400, "Use the configured Graph-as-Policy runner")
@@ -68,11 +133,21 @@ class GaPPlayground(HostedRunner):
             provider.execution_mode = payload.get("execution_mode", "interactive")
             return provider_transform(provider) if provider_transform else provider
 
-        return super().launch(visitor, payload, paid=paid, provider_transform=set_run_context)
+        result = super().launch(visitor, payload, paid=paid, provider_transform=set_run_context)
+        try:
+            self.replays.start(visitor.controller)
+        except Exception as exc:
+            visitor.controller._interactions.add(
+                "replay_failed", "Public recording could not start. Stop or follow the run live.",
+                cause_type=type(exc).__name__,
+            )
+        return result
 
     async def session_extension(self, cookies, visitor):
         data, headers = await super().session_extension(cookies, visitor)
-        return {**data, "configured_providers": {PROVIDER: {
+        return {**data, "default_provider": PROVIDER,
+                "read_only": not self.hardware_control, "configured_providers": {PROVIDER: {
             "label": APPROACH, "model": APPROACH, "task": self.task_prompt,
             "underlying_models": self.underlying_models,
+            "help": "Executes a reviewed Graph-as-Policy workflow on the selected BluPe station.",
         }}}, headers

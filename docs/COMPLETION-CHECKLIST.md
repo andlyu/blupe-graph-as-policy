@@ -510,7 +510,9 @@ before any completion claim.
   record, queue/email notification and replay/history attribution; separate
   underlying model/checkpoint configuration):
 - Human join evidence (name/email collection or confirmation, prefilled defaults
-  and edits to both fields):
+  and edits to both fields): Native browser fields and local defaults are wired.
+  [Offline route checks](CONTROL-PREFLIGHT.md) used a synthetic identity at the
+  admission boundary. Actual browser editing and queue confirmation are pending.
 - Run context evidence (run ID, approach and runner identity; website attribution):
 - User-initiated test evidence (run ID, confirmed human runner, actual approach,
   separate execution mode; editable defaults and missing-name confirmation):

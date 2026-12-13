@@ -33,5 +33,6 @@ export_pin "$temp/export/blupe" "$runner_commit" https://github.com/andlyu/blupe
 (
   cd "$temp/export/blupe"
   patch --batch --forward -p1 < "$root/patches/blupe-no-actuator-retry.patch"
+  patch --batch --forward -p1 < "$root/patches/blupe-playground-replay.patch"
 )
 mv "$temp/export" "$deps"

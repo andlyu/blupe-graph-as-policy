@@ -31,4 +31,21 @@ To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT` and
 
 Motion tools return the measured state after correlated settled completion. BluPe sends degree-valued joints with contiguous step IDs at 10 Hz. The adapter has no direct session capability. BluPe owns queue, lease, Home, hardware validation, Stop, and normal release. Motion failure aborts the graph. Trace files record graph execution and measured tool results.
 
-`blupe_gap.playground.GaPPlayground` is the provider hook for the existing BluPe playground. It takes an operator-configured task, reviewed GaP artifact, station calibration, and model metadata. The robot process accepts tool-only workflow artifacts. GaP generation and perception are pending model selection. The repository currently ships offline fixtures and an adapter. A task workflow, live playground deployment, and representative physical run are still pending.
+## Run the standalone playground
+
+The launcher uses the native BluPe queue, live viewer, Run, Stop and replay controls. It runs the offline suite before starting Uvicorn on loopback. The public deployment needs an HTTPS reverse proxy and FFmpeg on the runner host.
+
+```sh
+bash tools/serve.sh --config /path/to/operator-config.json --port 8080
+```
+
+| Configuration field | Value |
+| --- | --- |
+| `public_origin` | The public HTTPS origin, including the port if needed. The reverse proxy must preserve this Host. |
+| `session_api` | The authorized HTTPS BluPe queue and run backend origin. |
+| `robot_id`, `calibration_id` | The selected, registered YAM station and its reviewed calibration identifier. |
+| `task`, `workflow_path` | The reviewed prompt and path to its tool-only GaP `workflow.json`. |
+| `state_root` | A persistent, private directory for metadata and captured replay files. The browser sees public replay results through the native routes. |
+| `underlying_models` | Public provenance for graph generation and perception. Include selected and resolved model or checkpoint identifiers and relevant inference settings. Keep credentials out of this object. |
+
+Paths can be relative to the operator configuration file. Verify the preflight and station requirements in the [integration checklist](docs/COMPLETION-CHECKLIST.md) before allowing a physical launch. GaP generation and perception are pending model selection. The representative task workflow and live deployment are also pending.

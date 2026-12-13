@@ -1,0 +1,186 @@
+"""Exercise the native playground routes without a robot or provider connection."""
+
+import hashlib
+import json
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+import time
+import unittest
+from unittest.mock import patch
+
+from blupe_gap import APPROACH, PROVIDER
+from blupe_gap.__main__ import read_config
+from blupe_gap.playground import GaPPlayground
+
+from test_control_contract import FIXTURES, tool, workflow
+
+
+ORIGIN = "https://gap.invalid"
+TASK = "Inspect the fixture state"
+
+
+class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.workflow_path = self.root / "workflow.json"
+        self.workflow_path.write_text(json.dumps(workflow({"read": tool("read_state")})))
+        self.calibration = (FIXTURES / "roboharness-yam1-calibration.json").read_text()
+        self.config = {
+            "workflow_path": "workflow.json", "state_root": "state",
+            "task": TASK, "calibration_id": json.loads(self.calibration)["calibration_id"],
+            "session_api": "https://queue.invalid", "robot_id": "yam-1",
+            "public_origin": ORIGIN, "underlying_models": {},
+        }
+        self.config_path = self.root / "test-config.json"
+        self.config_path.write_text(json.dumps(self.config))
+        self.app = GaPPlayground(**read_config(self.config_path), hardware_control=True)
+        self.addCleanup(shutil.rmtree, self.app.root, True)
+        self.cookie = None
+        self.csrf = None
+
+        # Any HTTP connection is a bug in this suite. The admission test stubs
+        # the controller seam before it can create a real robot session.
+        network = patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network I/O"))
+        self.wire = network.start()
+        self.addCleanup(network.stop)
+
+    async def request(self, method, path, *, payload=None, headers=()):
+        path, _, query = path.partition("?")
+        env = [(b"host", b"gap.invalid"), *headers]
+        if self.cookie:
+            env.append((b"cookie", self.cookie))
+        if method == "POST":
+            env.extend([(b"origin", ORIGIN.encode()), (b"content-type", b"application/json")])
+            if self.csrf:
+                env.append((b"x-yam-runner-token", self.csrf.encode()))
+        messages = []
+
+        async def receive():
+            return {"type": "http.request", "body": json.dumps(payload or {}).encode()}
+
+        async def send(message):
+            messages.append(message)
+
+        await self.app(
+            {"type": "http", "method": method, "path": path, "query_string": query.encode(), "headers": env},
+            receive, send,
+        )
+        return messages[0]["status"], dict(messages[0]["headers"]), messages[1]["body"]
+
+    async def connect(self):
+        status, headers, session = await self.request("POST", "/api/session")
+        self.assertEqual(status, 200, session)
+        self.cookie = headers[b"set-cookie"].split(b";")[0]
+        data = json.loads(session)
+        self.csrf = data["csrf"]
+        return data
+
+    def payload(self, **updates):
+        return {
+            "provider": PROVIDER, "model": APPROACH, "prompt": TASK,
+            "runner_name": "Synthetic test runner", "email": "fixture@example.invalid",
+            "email_run_video": False, "run_duration_s": 60, **updates,
+        }
+
+    async def test_browser_serves_application_hooks_and_configured_method(self):
+        status, _, html = await self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertLess(html.index(b"/static/graph-as-policy.js"), html.index(b"/static/hosted.js"))
+        status, _, js = await self.request("GET", "/static/hosted.js")
+        self.assertEqual(status, 200)
+        self.assertNotRegex(js, rb"mailto:|tel:\+")
+        self.assertIn(b"inlineRunStage?.(state)", js)
+        status, _, integration = await self.request("GET", "/static/graph-as-policy.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"Waiting for robot admission", integration)
+        self.assertIn(b"$('email').required = true", integration)
+        session = await self.connect()
+        self.assertEqual(list(session["configured_providers"]), [PROVIDER])
+        self.assertEqual(session["configured_providers"][PROVIDER]["model"], APPROACH)
+        self.assertEqual(session["configured_providers"][PROVIDER]["task"], TASK)
+        self.assertEqual(session["default_provider"], PROVIDER)
+        self.wire.assert_not_called()
+
+    async def test_route_requires_session_token_and_valid_operator_fields(self):
+        status, _, _ = await self.request("POST", "/api/run", payload=self.payload())
+        self.assertEqual(status, 401)
+        await self.connect()
+        self.csrf = "wrong"
+        status, _, _ = await self.request("POST", "/api/run", payload=self.payload())
+        self.assertEqual(status, 403)
+        self.csrf = next(iter(self.app.visitors.values())).csrf
+        with patch.object(self.app.replays, "ready", return_value=True):
+            for bad in ({"runner_name": "Automated"}, {"email": ""}, {"prompt": ""},
+                        {"model": "Other"}, {"email_run_video": True}, {"execution_mode": []}):
+                with self.subTest(bad=bad):
+                    status, _, _ = await self.request("POST", "/api/run", payload=self.payload(**bad))
+                    self.assertEqual(status, 400)
+        self.assertFalse(self.app.run_names.path.exists())
+        self.wire.assert_not_called()
+
+    async def test_validated_session_routes_identity_separately_and_starts_recorder(self):
+        await self.connect()
+        visitor = next(iter(self.app.visitors.values()))
+        with (patch.object(self.app.replays, "ready", return_value=True),
+              patch.object(self.app.replays, "start") as recorder,
+              patch.object(self.app.depth, "read", return_value=self.calibration),
+              patch.object(visitor.controller, "join_and_run") as admission):
+            status, _, result = await self.request(
+                "POST", "/api/run", payload=self.payload(execution_mode="automated_verification"),
+            )
+        self.assertEqual(status, 200, result)
+        self.assertTrue(json.loads(result)["ok"])
+        provider, prompt = admission.call_args.args
+        self.assertEqual(prompt, TASK)
+        self.assertEqual(admission.call_args.kwargs["run_duration_s"], 60)
+        self.assertEqual(provider.public_config()["model"], APPROACH)
+        self.assertEqual(provider.public_config()["runner_name"], "Synthetic test runner")
+        self.assertEqual(provider.public_config()["execution_mode"], "automated_verification")
+        self.assertNotIn("email", provider.public_config())
+        self.assertEqual(visitor.controller._session_api.queue_identity, {
+            "runner_name": "Synthetic test runner", "email": "fixture@example.invalid", "model": APPROACH,
+        })
+        recorder.assert_called_once_with(visitor.controller)
+        self.wire.assert_not_called()
+
+    async def test_replay_readiness_stops_launch_before_session_creation(self):
+        await self.connect()
+        with patch.object(self.app.replays, "ready", return_value=False):
+            status, _, body = await self.request("POST", "/api/run", payload=self.payload())
+        self.assertEqual(status, 503)
+        self.assertIn(b"replay readiness", body)
+        self.wire.assert_not_called()
+
+    async def test_anonymous_replay_history_and_range_read_for_registered_episode(self):
+        video = b"offline-only HTTP range fixture"
+        digest = hashlib.sha256(video).hexdigest()
+        episode = "ep_gap_offline"
+        root = self.app.replays.root
+        (root / episode).mkdir(parents=True)
+        (root / episode / (digest + ".mp4")).write_bytes(video)
+        (root / (episode + ".json")).write_text(json.dumps({
+            "episode_id": episode, "robot_id": "yam-1", "model": self.app.replays.model,
+            "bytes": len(video), "preview": {"sha256": digest, "duration_s": 1,
+                                             "speed": 1, "camera_order": ["top"]},
+        }))
+        self.app.run_names.remember(episode, "Synthetic test runner")
+        self.app.run_names.remember_metadata(
+            episode, "yam-1", TASK, time.time(), {"model": APPROACH, "provider": PROVIDER},
+        )
+        self.app.past_runs.archive.page = lambda **kwargs: {"runs": [], "stale": False}
+        for query in (f"episode_id={episode}", "model=Graph-as-Policy"):
+            status, _, body = await self.request("GET", f"/api/past-runs?{query}")
+            self.assertEqual(status, 200, body)
+            row = json.loads(body)["runs"][0]
+            self.assertEqual(row["model"], APPROACH)
+            self.assertEqual(row["runner_name"], "Synthetic test runner")
+            self.assertEqual(row["episode_id"], episode)
+            self.assertEqual(row["video_status"], "ready")
+        status, headers, body = await self.request("GET", row["video_url"], headers=[(b"range", b"bytes=2-7")])
+        self.assertEqual(status, 206)
+        self.assertEqual(headers[b"content-range"], f"bytes 2-7/{len(video)}".encode())
+        self.assertEqual(body, video[2:8])
+        self.wire.assert_not_called()

@@ -44,3 +44,18 @@ The pinned FK/IK model disables contact for the arm meshes and end-effector
 geometries. The adapter preserves BluPe's existing local check and canonical
 gateway path. Physical predictive-contact rejection still requires evidence
 from the selected station's deployed safety configuration before a task run.
+
+## Standalone playground route check
+
+The follow-up suite includes five in-process playground tests. It verifies
+native browser setup and required identity fields, visitor and CSRF checks,
+the handoff of a synthetic identity to the admission boundary, recorder
+readiness, public history attribution and HTTP byte-range responses.
+The local suite passed all 14 tests. The suite took 6.286 s and the full
+command took 7.15 s. The native SQLite helpers emitted resource warnings
+under local Python 3.14. The route checks completed successfully.
+
+Tests keep the origin at `https://gap.invalid` inside ASGI, spy on outbound
+HTTP, replace controller admission before it opens a session and use
+synthetic replay bytes. They establish browser asset and API wiring.
+Physical footage capture, playback, seeking and run timing await deployment.

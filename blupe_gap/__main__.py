@@ -1,0 +1,42 @@
+"""Launch the standalone BluPe Graph-as-Policy playground."""
+
+import argparse
+import json
+from pathlib import Path
+
+import uvicorn
+
+from .playground import GaPPlayground
+
+
+def read_config(path: Path) -> dict:
+    config = json.loads(path.read_text())
+    text_fields = ("workflow_path", "state_root", "task", "calibration_id",
+                   "session_api", "robot_id", "public_origin")
+    required = {*text_fields, "underlying_models"}
+    if not isinstance(config, dict) or set(config) != required:
+        raise ValueError("Set the playground configuration fields: " + ", ".join(sorted(required)))
+    if any(not isinstance(config[field], str) or not config[field].strip() for field in text_fields):
+        raise ValueError("Playground configuration paths and labels must be nonempty strings")
+    if not isinstance(config["underlying_models"], dict):
+        raise ValueError("Set underlying_models to an object containing public model provenance")
+    for field in ("workflow_path", "state_root"):
+        config[field] = (path.parent / config[field]).resolve()
+    return config
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", required=True, type=Path, help="Operator-owned playground JSON")
+    parser.add_argument("--port", type=int, default=8080, help="Loopback port for the HTTPS reverse proxy")
+    args = parser.parse_args()
+    try:
+        config = read_config(args.config)
+        app = GaPPlayground(**config, hardware_control=True)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
+
+
+if __name__ == "__main__":
+    main()

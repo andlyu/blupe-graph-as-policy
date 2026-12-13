@@ -1,0 +1,63 @@
+--- a/codex-runner/playground.py
++++ b/codex-runner/playground.py
+@@ -149,7 +149,7 @@
+                  max_sessions: int = 32, idle_seconds: float = 1800,
+                  lifetime_seconds: float = 7200, api_factory=None,
+                  provider_factory=None, api_depth_provider_factory=None, use_api_depth=False, extra_providers=None, chat_database=None, share_conversation=True,
+-                 groot_key_file="", groot_config=None, runpod_key_file="", runpod_config=None, dream_credentials_file="", dream_python="", dream_worker_pool=None, dream_worker_factory=None, dream_worker_ready=None, local_codex=False, local_claude=False, default_provider="openai", robots=None, robot_id="yam-1", camera_names=CAMERA_NAMES, joint_counts=(6,6), hardware=None, policy_camera_names=None, recording_root=None, operator_status_origin=None):
++                 groot_key_file="", groot_config=None, runpod_key_file="", runpod_config=None, dream_credentials_file="", dream_python="", dream_worker_pool=None, dream_worker_factory=None, dream_worker_ready=None, local_codex=False, local_claude=False, default_provider="openai", robots=None, robot_id="yam-1", camera_names=CAMERA_NAMES, joint_counts=(6,6), hardware=None, policy_camera_names=None, recording_root=None, operator_status_origin=None, metadata_root=None):
+         parsed = urlsplit(public_origin)
+         if (not parsed.hostname or parsed.path not in {"", "/"} or parsed.query
+                 or parsed.fragment or parsed.username or parsed.password):
+@@ -298,7 +298,8 @@
+         self.root = Path(recording_root).expanduser().resolve() if self.retain_recordings else Path(tempfile.mkdtemp(prefix="yam-web-"))
+         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+         self.root.chmod(0o700)
+-        metadata_root = self.root if self.retain_recordings else ROOT / "data"
++        metadata_root = (Path(metadata_root) if metadata_root is not None
++                         else self.root if self.retain_recordings else ROOT / "data")
+         from remote_yam.chat_history import ChatHistory
+         self.chat_history = ChatHistory(chat_database or self.root / "chat.sqlite3")
+         self.reactions = Reactions()
+--- a/codex-runner/src/remote_yam/roboharness_replay.py
++++ b/codex-runner/src/remote_yam/roboharness_replay.py
+@@ -79,10 +79,10 @@
+ 
+ 
+ class PublicCameraReplay:
+-    def __init__(self,root,*,robot_id,origin=API):
++    def __init__(self,root,*,robot_id,origin=API,model='RoboHarness'):
+         if origin!=API or robot_id not in ROBOTS:
+             raise ValueError('Public replay requires a registered BluPe station and fixed camera origin')
+-        self.root=Path(root).resolve();self.robot_id=robot_id
++        self.root=Path(root).resolve();self.robot_id=robot_id;self.model=model
+         self.source=CameraFrameSource(API,timeout_s=1,camera_names=('top',))
+         self.url=API+'/v1/robots/'+robot_id+'/cameras/top.jpg'
+ 
+@@ -129,7 +129,7 @@
+             work=Path(tempfile.mkdtemp(prefix='.pending-',dir=self.root))
+             capture_lock=(work/'.encode-lock').open('a+b')
+             fcntl.flock(capture_lock,fcntl.LOCK_EX)
+-            job=dict(capture_status='capturing',episode_id=episode,robot_id=self.robot_id,model='RoboHarness',
++            job=dict(capture_status='capturing',episode_id=episode,robot_id=self.robot_id,model=self.model,
+                 started_at=state.get('run_started_at'),ended_at=None,partial=False,frames=[])
+             self._save_manifest(work,job)
+             event('replay_capture','Recording actual overhead footage and preparing playback during this run')
+@@ -246,7 +246,7 @@
+             if target.stat().st_size!=len(data) or hashlib.sha256(target.read_bytes()).hexdigest()!=digest:raise ValueError('Existing immutable replay differs')
+         else:(work/'clip.partial').replace(target)
+         first=frames[0].get('video_at',frames[0]['received_at']);last=frames[-1].get('video_at',frames[-1]['received_at'])
+-        metadata=dict(episode_id=episode,robot_id=self.robot_id,model='RoboHarness',bytes=len(data),
++        metadata=dict(episode_id=episode,robot_id=self.robot_id,model=self.model,bytes=len(data),
+             started_at=started_at,ended_at=ended_at,locally_ready_at=time.time(),original_available=False,
+             capture_source='public_top_camera',capture_partial=bool(partial),frames=frames,
+             presentation='2Hz wall-clock slots; original source and receive UTC retained; holds are labelled in metadata',
+@@ -270,7 +270,7 @@
+                 if path.is_symlink():continue
+                 if path.stat().st_size>1024*1024:continue
+                 job=json.loads(path.read_text());episode=job.get('episode_id')
+-                if job.get('robot_id')!=self.robot_id or job.get('model')!='RoboHarness' or not EPISODE.fullmatch(episode or ''):continue
++                if job.get('robot_id')!=self.robot_id or job.get('model')!=self.model or not EPISODE.fullmatch(episode or ''):continue
+                 if not 1<=len(job.get('frames',[]))<=1220:continue
+                 for frame in job['frames']:
+                     if not re.fullmatch(r'[0-9]{6}\.jpg',frame['file']) or (work/frame['file']).is_symlink():raise ValueError('Invalid recovery frame')
