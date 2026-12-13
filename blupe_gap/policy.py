@@ -186,6 +186,7 @@ class GraphAsPolicy(ProgramPacketBridge):
         self.cancelled = lambda: False
         self.refresh_observation = None
         self.interaction_sink = None
+        self.home_feedback_sink = None
         self._recordings = Path(recording_root) / f"gap-{uuid4().hex}"
         if overhead is not None:
             if overhead.robot_id != robot_id or overhead.camera != "top":
@@ -561,6 +562,11 @@ class GraphAsPolicy(ProgramPacketBridge):
                 "home_feedback_confirmed", "Received matched, settled Home feedback.",
                 observed_at=observation["observed_at"], step_id=first_step_id,
             )
+            if self.home_feedback_sink is not None:
+                self.home_feedback_sink({
+                    "episode_id": identity[0], "lease_id": identity[1], "robot_id": self._control.robot_id,
+                    "observed_at": observation["observed_at"], "step_id": first_step_id,
+                })
             self._thread = Thread(target=self._run_graph, name="graph-as-policy", daemon=True)
             self._thread.start()
         else:

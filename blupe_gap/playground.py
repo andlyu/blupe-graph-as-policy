@@ -2,7 +2,10 @@
 
 import asyncio
 import json
+import logging
+import sqlite3
 import time
+from functools import partial
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -19,6 +22,24 @@ from .policy import GraphAsPolicy
 from .task_setup import TaskSetup, validate_task_setup
 from .transport import GaPSessionAPI
 from .workflow import UNBOUND_SETUP
+
+
+logger = logging.getLogger(__name__)
+
+
+def _retain_home_feedback(controller, receipt):
+    with controller._lock:
+        if (controller._episode_id, controller._lease_id) != (receipt["episode_id"], receipt["lease_id"]):
+            return
+        session_id = controller._session_id
+        submission_id = controller._session_api.submission_id
+    if not session_id or not submission_id:
+        return
+    # Keep the IDs from the matched run even if the visitor starts a new one.
+    try:
+        controller._session_api.journal.record(submission_id, "gap_home_feedback", receipt, session_id)
+    except (sqlite3.Error, OSError):
+        logger.warning("Could not retain settled Home timing in the submission journal")
 
 
 def _native_script() -> bytes:
@@ -194,6 +215,7 @@ class GaPPlayground(HostedRunner):
             provider.runner_name = payload["runner_name"].strip()
             provider.execution_mode = payload.get("execution_mode", "interactive")
             configured = provider_transform(provider) if provider_transform else provider
+            configured.home_feedback_sink = partial(_retain_home_feedback, visitor.controller)
             timing["workflow_ready_at"] = time.time()
             return configured
 

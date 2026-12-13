@@ -7,6 +7,7 @@ from itertools import product
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 from tempfile import TemporaryDirectory
 import time
 import unittest
@@ -15,6 +16,7 @@ from unittest.mock import Mock, patch
 from gap.skills import SkillsRegistry
 from gap_core.tools import ToolRegistry
 import numpy as np
+from remote_yam.providers import PolicyComplete
 from remote_yam.submission_log import LoggedEvents
 
 from blupe_gap import APPROACH, PROVIDER
@@ -23,7 +25,7 @@ from blupe_gap.playground import GaPPlayground
 from blupe_gap.reference_perception import ReferencePerception
 from blupe_gap.task_setup import task_setup_snapshot
 
-from test_control_contract import FIXTURES, REFERENCE_SKILLS, reviewed_setup, tool, workflow
+from test_control_contract import FIXTURES, REFERENCE_SKILLS, feedback, reviewed_setup, tool, workflow
 
 
 ORIGIN = "https://gap.invalid"
@@ -244,6 +246,36 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         }, "sess_offline"))
         events.receive()
         self.assertNotIn("reported_at", owner.note.call_args.args[1])
+
+    async def test_matched_home_receipt_is_retained_for_timing_review(self):
+        await self.connect()
+        visitor = next(iter(self.app.visitors.values()))
+        controller = visitor.controller
+        observed = feedback("yam-1")
+        with (patch.object(self.app.replays, "ready", return_value=True),
+              patch.object(self.app.replays, "start"),
+              patch("blupe_gap.playground.ApiDepth.read", return_value=self.calibration),
+              patch.object(controller, "join_and_run") as admit):
+            status, _, body = await self.request("POST", "/api/run", payload=self.payload())
+        self.assertEqual(status, 200, body)
+        provider = admit.call_args.args[0]
+        receipt = {key: observed[key] for key in ("episode_id", "lease_id", "observed_at", "step_id")}
+        receipt["robot_id"] = observed["jetson_id"]
+        with controller._lock:
+            controller._session_id = "sess_offline"
+            controller._episode_id = observed["episode_id"]
+            controller._lease_id = observed["lease_id"]
+        provider.home_feedback_sink({**receipt, "lease_id": "lease_other"})
+        with self.assertRaises(PolicyComplete):
+            provider.build_trajectory(TASK, observed, first_step_id=0)
+        with sqlite3.connect(self.app.submission_log.path) as journal:
+            retained = journal.execute(
+                "SELECT session_id, submission_id, details FROM submissions WHERE event = ?",
+                ("gap_home_feedback",),
+            ).fetchall()
+        retained = [(session_id, submission_id, json.loads(details)) for session_id, submission_id, details in retained]
+        self.assertEqual(retained, [("sess_offline", controller._session_api.submission_id, receipt)])
+        self.wire.assert_not_called()
 
     async def test_replay_readiness_stops_launch_before_session_creation(self):
         await self.connect()

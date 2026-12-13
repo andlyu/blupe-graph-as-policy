@@ -202,6 +202,10 @@ hardware observation when those records are present. The private submission
 journal retains the browser and server origin timestamps and the broker's
 source time for matched lifecycle events. Settled Home is recorded in the
 runner interaction trace with the original observation timestamp and cursor.
+For a matched launch, the journal also retains a `gap_home_feedback` receipt
+with the station's original observation timestamp, robot, episode, lease and
+cursor. The receipt is attached to the same session and submission as the
+launch and queue evidence. It remains available after the visitor expires.
 
 The Chromium loopback fixture displayed all five separately labelled
 timestamps and exercised Stop and replay again. Sixteen offline tests passed.
@@ -211,6 +215,12 @@ timestamp. No physical motion timestamp or adjusted latency is inferred from
 these events. The harness still requires a timed screen recording with the
 actual Run click, visual confirmation of Home and first method-driven motion
 before evaluating the two physical timing budgets.
+
+The 54-test offline suite passed in 11.642 s. The Home receipt regression
+used the native playground launch path and the real submission journal. A
+synthetic matched Home observation retained its original timestamp and cursor
+under the active submission and session. A receipt with a different lease
+wrote no row. The fixture made no network or actuator requests.
 
 ## Overhead RGB-D fixture
 
