@@ -59,3 +59,20 @@ Tests keep the origin at `https://gap.invalid` inside ASGI, spy on outbound
 HTTP, replace controller admission before it opens a session and use
 synthetic replay bytes. They establish browser asset and API wiring.
 Physical footage capture, playback, seeking and run timing await deployment.
+
+The playground and control suite also passed in [GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49075434336) at code revision `9686da249aa9b0d6cab6fd444351a7414381b688`.
+
+## Read-only station calibration check
+
+On December 12, 2026 at 10:13 p.m. Pacific, two read-only requests to the
+public BluPe calibration API completed in 1.47 s total. The harness opened
+no robot session and requested no images or motion.
+
+| Candidate station | Published calibration ID | Adapter check against the pinned calibration fixture |
+| --- | --- | --- |
+| [YAM-1](https://yam-session-api.n5hthc3gj4cqy.us-east-1.cs.amazonlightsail.com/v1/robots/yam-1/calibration) | `9773d518c8d8a2334dd2c61f9e5bff29e3934d810f1fa43c90d411f00b243958` | Matched and loaded the native encoder profile. |
+| [Robo-house](https://yam-session-api.n5hthc3gj4cqy.us-east-1.cs.amazonlightsail.com/v1/robots/robot-ba8413962083809c/calibration) | `40a9220259748447f0564404fbc0aa40e236786182992895cef9ee0e51f88f11` | The published ID differed from the configured fixture ID. The adapter rejected that binding. |
+
+Both reports lacked a controller safety hash. The pinned workspace files
+require swept collision checks. The deployed guard version and its
+predictive-contact rejection remain unverified at both stations.
