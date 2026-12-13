@@ -138,10 +138,12 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         await self.connect()
         visitor = next(iter(self.app.visitors.values()))
         browser_submitted_at = time.time() - .15
+        queue_calls = []
         with (patch.object(self.app.replays, "ready", return_value=True),
               patch.object(self.app.replays, "start") as recorder,
               patch("blupe_gap.playground.ApiDepth.read", return_value=self.calibration),
-              patch.object(visitor.controller, "join_and_run") as admission):
+              patch.object(visitor.controller, "join_and_run",
+                           side_effect=lambda *_args, **_kwargs: queue_calls.append(time.time())) as admission):
             status, _, result = await self.request(
                 "POST", "/api/run", payload=self.payload(
                     execution_mode="automated_verification", browser_run_submitted_at=browser_submitted_at,
@@ -163,8 +165,28 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         timing = next(event["details"] for event in events if event["kind"] == "gap_run_submission")
         self.assertEqual(timing["browser_submitted_at"], browser_submitted_at)
         self.assertGreaterEqual(timing["server_received_at"], browser_submitted_at)
-        self.assertEqual(set(timing), {"browser_submitted_at", "server_received_at"})
+        self.assertGreaterEqual(timing["workflow_ready_at"], timing["server_received_at"])
+        self.assertEqual(len(queue_calls), 1)
+        self.assertLessEqual(timing["workflow_ready_at"], queue_calls[0])
+        self.assertEqual(set(timing), {"browser_submitted_at", "server_received_at", "workflow_ready_at"})
         recorder.assert_called_once_with(visitor.controller)
+        self.wire.assert_not_called()
+
+    async def test_bad_calibration_fails_before_queue_entry(self):
+        await self.connect()
+        visitor = next(iter(self.app.visitors.values()))
+        mismatched = json.loads(self.calibration)
+        mismatched["calibration_id"] = "wrong-calibration"
+        with (patch.object(self.app.replays, "ready", return_value=True),
+              patch.object(self.app.replays, "start") as recorder,
+              patch("blupe_gap.playground.ApiDepth.read", return_value=json.dumps(mismatched)) as read,
+              patch.object(visitor.controller, "join_and_run") as admission):
+            status, _, result = await self.request("POST", "/api/run", payload=self.payload())
+        self.assertEqual(status, 503)
+        self.assertIn(b"valid workflow and station calibration", result)
+        read.assert_called_once_with("/calibration", 256_000)
+        admission.assert_not_called()
+        recorder.assert_not_called()
         self.wire.assert_not_called()
 
     def test_private_lifecycle_log_retains_only_matched_source_timing(self):

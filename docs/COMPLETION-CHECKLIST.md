@@ -536,8 +536,10 @@ before any completion claim.
   ongoing stage/reason and real completion transitions):
   The [loopback browser fixture](CONTROL-PREFLIGHT.md#run-timing-evidence)
   verified visible stages and separate browser, server, queue and Home
-  timestamps using synthetic events. Visual and backend correlation for a
-  live physical run is pending.
+  timestamps using synthetic events. The [launch setup check](CONTROL-PREFLIGHT.md#pre-queue-launch-check)
+  also verified pre-queue validation, visible rejection, and its distinct
+  server timestamp. Visual and backend correlation for a live physical run
+  is pending.
 - Replay capture boundary evidence: The [admission regression](CONTROL-PREFLIGHT.md#replay-capture-at-admission)
   verified preparation footage after admission with generated frames. Live
   Home and first method-driven motion still need review at the deployed site.

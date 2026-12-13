@@ -41,7 +41,8 @@ window.yamApplication = {
       event.state === 'preparing' && event.reason === 'jetson_leased');
     const rows = state.attempt_id ? [
       ['Run form submitted (browser UTC)', launch?.browser_submitted_at],
-      ['Run request received (server UTC)', launch?.server_received_at],
+      ['Run launch started (server UTC)', launch?.server_received_at],
+      ['Workflow and calibration checked (server UTC)', launch?.workflow_ready_at],
       ['Queue entry (BluPe UTC)', queue?.timestamp],
       ['Queue admission (BluPe UTC)', admission?.timestamp],
       ['Settled Home feedback (station UTC)', home?.observed_at],

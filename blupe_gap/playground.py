@@ -37,6 +37,14 @@ def _native_script() -> bytes:
         (b"    const state = await api('/api/run', payload);",
          b"    payload.browser_run_submitted_at = browserRunSubmittedAt;\n"
          b"    const state = await api('/api/run', payload);"),
+        ("message('Reviewing your prompt…');".encode(),
+         b"message('Checking the workflow and station calibration before queue entry.');"),
+        ("submitting = true; buttons(); message(['codex', 'claude'].includes(payload.provider) "
+         "? 'Checking your subscription connection…' : 'Joining the robot queue…');".encode(),
+         b"submitting = true; buttons();"),
+        (b"message(launchVersion === null ? error.message : '', launchVersion === null);",
+         b"message(error.message, true);"),
+        (b"'Reviewing prompt'", b"'Checking run setup'"),
         (b"  function render(state) {",
          b"  function render(state) {\n    window.yamApplication?.observeRunTiming?.(state, $);"),
         (b"function showInlineRunStage(status, initial = false)",
@@ -49,6 +57,7 @@ def _native_script() -> bytes:
         if source.count(original) != 1:
             raise RuntimeError("The pinned BluPe browser hooks changed")
         source = source.replace(original, replacement)
+    source = source.replace("Reviewing your prompt…".encode(), "Checking run setup…".encode())
     return source
 
 
@@ -164,7 +173,9 @@ class GaPPlayground(HostedRunner):
         def set_run_context(provider):
             provider.runner_name = payload["runner_name"].strip()
             provider.execution_mode = payload.get("execution_mode", "interactive")
-            return provider_transform(provider) if provider_transform else provider
+            configured = provider_transform(provider) if provider_transform else provider
+            timing["workflow_ready_at"] = time.time()
+            return configured
 
         result = super().launch(visitor, payload, paid=paid, provider_transform=set_run_context)
         visitor.controller._session_api.note("gap_run_submission", timing, visitor.runner_session_id)

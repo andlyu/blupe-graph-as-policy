@@ -193,3 +193,22 @@ These fixtures verify capture and evidence retention. The physical acceptance
 run still needs observed startup Home and first method-driven motion, an
 actual Run/Start record, matched queue evidence and review on the public
 website.
+
+## Pre-queue launch check
+
+The Run panel shows that the workflow and station calibration are being checked
+while launch is pending. It keeps a launch rejection visible across status polls.
+Successful requests retain the server launch-handler start and the time when
+workflow and calibration validation finished. The latter precedes the native
+queue handoff. The separate browser Run timestamp and broker queue entry and
+admission still define the timing boundaries. Setup time before queue entry
+remains part of the Run budget.
+
+On December 12, 2026, the loopback Chromium fixture delayed calibration, sent
+one mismatched calibration and one valid calibration, and observed the inline
+setup and refusal states. The mismatch produced no queue handoff or recorder
+start. The valid request displayed six source timestamps with the separately
+labelled server launch start and validation completion. The browser test also
+confirmed the later queue, Home, graph, and motion-wait stages, Stop, and fixture
+replay playback and seek. All 27 offline tests passed. The check used generated
+video and synthetic timestamps, identity, and queue events.
