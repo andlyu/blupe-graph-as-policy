@@ -1,5 +1,5 @@
 """Exercise parsed GaP workflows through the actual YAM packet generator and serializer."""
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import gc
 import io
 from importlib.util import module_from_spec, spec_from_file_location
@@ -282,8 +282,52 @@ class ControlContract(unittest.TestCase):
                     write_candidate(invalid, candidate, registry)
                 self.assertFalse(invalid.exists())
 
+        def vertex_response(body, version=MODEL):
+            result = {"modelVersion": version,
+                      "candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]}
+            transport_response = Mock(status=200)
+            transport_response.read.return_value = json.dumps(result).encode()
+            context = Mock()
+            context.__enter__ = Mock(return_value=transport_response)
+            context.__exit__ = Mock(return_value=False)
+            return context
+
+        cli_output = self.root / "gcloud/workflow.json"
+        cli_args = argv[:-1] + [str(cli_output), "--gcloud", "--max-subgraphs", "1"]
+        transport = Mock(side_effect=[vertex_response(topology), vertex_response(subgraph)])
+        with (patch("sys.argv", cli_args),
+              patch("blupe_gap.author.google_cli_token", return_value="fixture-token") as token,
+              patch("blupe_gap.vertex.urlopen", transport), redirect_stdout(io.StringIO())):
+            author_main()
+        token.assert_called_once()
+        self.assertEqual(transport.call_count, 2)
+        for call in transport.call_args_list:
+            request = call.args[0]
+            self.assertEqual(request.full_url,
+                             f"https://aiplatform.googleapis.com/v1/projects/fixture-vertex/locations/global/"
+                             f"publishers/google/models/{MODEL}:generateContent")
+            self.assertEqual(request.get_header("Authorization"), "Bearer fixture-token")
+            payload = json.loads(request.data)
+            self.assertEqual(payload["generationConfig"]["responseMimeType"], "application/json")
+            self.assertIn('"yam.locate_overhead_object"', payload["systemInstruction"]["parts"][0]["text"])
+        cli_candidate = json.loads(cli_output.read_text())
+        self.assertEqual(json.loads(cli_candidate["meta"]["authoring_model_resolutions"]),
+                         {"coordinator": MODEL, "subgraphs": {"sense": MODEL}})
+
+        rejected = self.root / "rejected/workflow.json"
+        wrong_version = vertex_response(topology, "fixture-other-model")
+        excessive_topology = {**topology, "subgraphs": {**topology["subgraphs"], "extra": {}}}
+        for returned in (wrong_version, vertex_response(excessive_topology)):
+            with (patch("sys.argv", argv[:-1] + [str(rejected), "--gcloud", "--max-subgraphs", "1"]),
+                  patch("blupe_gap.author.google_cli_token", return_value="fixture-token"),
+                  patch("blupe_gap.vertex.urlopen", return_value=returned) as rejected_transport,
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+                author_main()
+            self.assertFalse(rejected.exists())
+            self.assertEqual(rejected_transport.call_count, 1)
+
         station = "robot-ba8413962083809c"
-        policy = self.policy(station, json.loads(output.read_text()),
+        policy = self.policy(station, cli_candidate,
                              overhead=ApiDepth("https://offline.invalid", robot_id=station),
                              reference_perception=Mock(spec=ReferencePerception))
         self.assertEqual(tool_catalog(registry), tool_catalog(policy.registry))

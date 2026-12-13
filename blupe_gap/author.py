@@ -14,12 +14,14 @@ from gap_core.errors import GraphValidationError
 
 from . import GRAPH_GENERATION_MODEL, VERTEX_LOCATION
 from .policy import yam_tools
+from .vertex import bearer_headers, error_fields, google_cli_token, model_version, response_text, send
 from .workflow import prepare_workflow
 
 
 MODEL = GRAPH_GENERATION_MODEL
 REGION = VERTEX_LOCATION
 TEMPERATURE = 0.3
+MAX_SUBGRAPHS = 12
 
 CONTRACT = """You are authoring a GaP v3 robot workflow for BluPe's bounded YAM runner.
 Return only a JSON object. Work with the supplied station, arm and task details.
@@ -111,7 +113,8 @@ def _contract(spec: dict) -> tuple[dict, dict, list, str]:
     return inputs, outputs, success, on_error
 
 
-async def compose(task: str, registry, complete, *, model: str, region: str) -> dict:
+async def compose(task: str, registry, complete, *, model: str, region: str,
+                  max_subgraphs: int = MAX_SUBGRAPHS) -> dict:
     catalog = json.dumps(tool_catalog(registry), indent=2, allow_nan=False)
     context = f"{CONTRACT}\nYAM tool catalog:\n{catalog}\n"
     topology = await _ask(complete, context + COORDINATOR, task)
@@ -120,8 +123,8 @@ async def compose(task: str, registry, complete, *, model: str, region: str) -> 
     contracts = topology["subgraphs"]
     if not isinstance(contracts, dict) or not contracts:
         raise ValueError("The coordinator must specify at least one subgraph")
-    if len(contracts) > 12 or not all(isinstance(contract, dict) for contract in contracts.values()):
-        raise ValueError("Expected up to twelve GaP subgraph contracts")
+    if len(contracts) > max_subgraphs or not all(isinstance(contract, dict) for contract in contracts.values()):
+        raise ValueError(f"Expected up to {max_subgraphs} GaP subgraph contracts")
 
     subgraphs = {}
     for name, contract in contracts.items():
@@ -159,6 +162,29 @@ async def compose(task: str, registry, complete, *, model: str, region: str) -> 
     }
 
 
+async def _recorded_completion(request, requested_model, model_receipts, *, system, messages):
+    payload = {
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": [{"role": message["role"], "parts": [{"text": message["content"]}]}
+                     for message in messages],
+        "generationConfig": {"temperature": TEMPERATURE, "maxOutputTokens": 20_480,
+                             "responseMimeType": "application/json"},
+    }
+    try:
+        _, response = await asyncio.to_thread(request, payload)
+    except Exception as exc:
+        details = error_fields(exc)
+        raise ValueError(f"Vertex authoring request failed ({json.dumps(details, sort_keys=True)})") from None
+    version = model_version(response)
+    if version != requested_model:
+        raise ValueError(f"Vertex reported {version or 'no model version'} for requested model {requested_model}")
+    raw = response_text(response)
+    if not raw.strip():
+        raise ValueError("Vertex returned no graph authoring text")
+    model_receipts.append(version)
+    return raw
+
+
 def write_candidate(output: Path, candidate: dict, registry) -> str:
     if output.name != "workflow.json":
         raise ValueError("Set --output to a new workflow.json path")
@@ -184,6 +210,10 @@ def main():
     generate.add_argument("--output", required=True, type=Path, help="New candidate named workflow.json")
     generate.add_argument("--model", default=MODEL)
     generate.add_argument("--region", default=REGION)
+    generate.add_argument("--gcloud", action="store_true",
+                          help="Use the configured Google CLI identity and retain response model versions")
+    generate.add_argument("--max-subgraphs", type=int, default=MAX_SUBGRAPHS,
+                          help="Bound the number of model-authored subgraphs")
     args = parser.parse_args()
     registry = yam_tools(overhead=True, reference=True)
 
@@ -200,15 +230,30 @@ def main():
                 parser.error("Set --project-id to the authorized Google Cloud project ID")
             if not re.fullmatch(r"global|[a-z]+(?:-[a-z0-9]+)+", args.region):
                 parser.error("Set --region to a Vertex AI location")
+            if not 1 <= args.max_subgraphs <= MAX_SUBGRAPHS:
+                parser.error(f"Set --max-subgraphs between 1 and {MAX_SUBGRAPHS}")
             task = args.task_file.read_text(encoding="utf-8").strip()
             if not task:
                 parser.error("Provide the reviewed task and station details in --task-file")
-            from gap.agent import LlmConfig, complete
 
-            config = LlmConfig(provider="vertex", project_id=args.project_id, model=args.model,
-                               region=args.region, temperature=TEMPERATURE)
-            candidate = asyncio.run(compose(task, registry, partial(complete, config),
-                                            model=args.model, region=args.region))
+            model_receipts = []
+            if args.gcloud:
+                authorization = partial(bearer_headers, google_cli_token())
+                request = partial(send, args.project_id, authorization, args.model, region=args.region, timeout=90)
+                completion = partial(_recorded_completion, request, args.model, model_receipts)
+            else:
+                from gap.agent import LlmConfig, complete
+
+                config = LlmConfig(provider="vertex", project_id=args.project_id, model=args.model,
+                                   region=args.region, temperature=TEMPERATURE)
+                completion = partial(complete, config)
+            candidate = asyncio.run(compose(task, registry, completion, model=args.model,
+                                            region=args.region, max_subgraphs=args.max_subgraphs))
+            if args.gcloud:
+                candidate["meta"]["authoring_model_resolutions"] = json.dumps({
+                    "coordinator": model_receipts[0],
+                    "subgraphs": dict(zip(candidate["subgraphs"], model_receipts[1:], strict=True)),
+                }, sort_keys=True)
             checksum = write_candidate(args.output, candidate, registry)
             print(f"Validated candidate {args.output}\nSHA-256 {checksum}")
     except ModuleNotFoundError as exc:

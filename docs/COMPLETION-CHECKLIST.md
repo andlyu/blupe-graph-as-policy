@@ -510,7 +510,8 @@ before any completion claim.
   authorized enabling Vertex AI in the existing project and two synthetic
   requests. The [current provider preflight](CONTROL-PREFLIGHT.md#vertex-provider-preflight)
   records successful role-specific responses and both provider-reported model
-  IDs. Live graph generation and deployed perception services still need
+  IDs, plus the offline authoring credential and version-receipt check.
+  Live graph generation and deployed perception services still need
   verification. Robo-house's GPU was measured at 6 GiB, and the reference
   quickstart documents approximately 10 GB.
 - Final verification (reviewer/date, tested website URL and deployed revision,

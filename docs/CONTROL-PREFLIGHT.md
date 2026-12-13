@@ -478,6 +478,14 @@ The command took 4.68 s. It used synthetic content only. The offline suite
 passed all 38 checks in 9.486 s under Python 3.12. Those checks cover the
 diagnostic's exact project endpoint, synthetic image and version receipts.
 
-The authoring process and the deployed VLM service still need verified credentials
-for their own execution environments. Production graph generation,
-vision tool bundle startup, and physical task verification remain open.
+The authoring CLI accepts the same Google CLI credential source via
+`generate --gcloud`. A local test used stubbed Vertex transport to exercise
+the exact command, then ran the resulting read-only candidate through the
+pinned GaP executor with synthetic Robo-house feedback. It verified the
+coordinator and subgraph version receipts and checked that a different
+reported model or a coordinator result above the subgraph limit stops
+before the next request. The full 38-test offline suite passed in 9.575 s.
+
+Live graph authoring with this credential path, authentication from the
+deployed VLM service, vision tool bundle startup, and physical task
+verification remain open.

@@ -48,7 +48,7 @@ Both evidence checks are read-only. Route on their `verified` or `not_verified` 
 
 ## Author a workflow candidate
 
-The authoring command uses GaP's Vertex completion client for a coordinator call and one call per subgraph. It supplies a JSON contract built from the same tool signatures registered by the YAM runner. The command validates the result through the pinned GaP loader and the runner's launch validator before writing the candidate file. The authoring process has schema-only tool descriptors and runs separately from the playground.
+The authoring command makes a coordinator call and one call per subgraph. It supplies a JSON contract built from the same tool signatures registered by the YAM runner. The command validates the result through the pinned GaP loader and the runner's launch validator before writing the candidate file. The authoring process has schema-only tool descriptors and runs separately from the playground.
 
 ```sh
 bash tools/run.sh -m blupe_gap.author catalog
@@ -65,7 +65,7 @@ bash tools/run.sh -m blupe_gap.author generate \
   --output /path/to/candidate/workflow.json
 ```
 
-The artifact records the requested model, and the command prints its SHA-256. Review the candidate against the actual task and station before installing it as the playground's configured workflow.
+The default path uses GaP's Vertex completion client with Application Default Credentials. Pass `--gcloud` to use the configured Google CLI identity for authoring. This path records the provider-reported model version for the coordinator and every subgraph. Use `--max-subgraphs` to limit how many subgraphs the coordinator can delegate. With `--gcloud`, the author makes one attempt for the coordinator and one for each approved subgraph. The command prints the resulting artifact's SHA-256. Review the candidate against the actual task and station before installing it as the playground's configured workflow.
 
 Use the Vertex diagnostic to verify both configured model roles on an authorized project. It sends one short text request and one generated color image. Its receipts record the provider-reported model version and the result of each check. Pass `--gcloud` to use the configured Google CLI identity for the diagnostic, or use Application Default Credentials.
 

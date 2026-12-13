@@ -9,7 +9,8 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from blupe_gap import GRAPH_GENERATION_MODEL, REFERENCE_VISION_MODEL
-from blupe_gap.vertex_preflight import _send, check_models
+from blupe_gap.vertex import send
+from blupe_gap.vertex_preflight import check_models
 
 
 def response(text, model_version):
@@ -62,8 +63,8 @@ class VertexPreflight(unittest.TestCase):
         transport = Mock()
         transport.return_value.__enter__ = Mock(return_value=response_mock)
         transport.return_value.__exit__ = Mock(return_value=False)
-        with patch("blupe_gap.vertex_preflight.urlopen", transport):
-            status, payload = _send("fixture-vertex", lambda _url: {"Authorization": "Bearer fixture"},
+        with patch("blupe_gap.vertex.urlopen", transport):
+            status, payload = send("fixture-vertex", lambda _url: {"Authorization": "Bearer fixture"},
                                     GRAPH_GENERATION_MODEL, {"contents": []})
         self.assertEqual(status, 200)
         self.assertEqual(payload["modelVersion"], "fixture-model")

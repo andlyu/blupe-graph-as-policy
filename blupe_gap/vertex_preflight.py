@@ -3,69 +3,16 @@
 import argparse
 import base64
 from io import BytesIO
+from functools import partial
 import json
-import os
 import re
-import subprocess
 from time import perf_counter
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 from PIL import Image
 
 from . import GRAPH_GENERATION_MODEL, REFERENCE_VISION_MODEL, VERTEX_LOCATION
-
-
-def _google_cli_token():
-    try:
-        login = subprocess.run(
-            ["gcloud", "--quiet", "auth", "print-access-token"], capture_output=True,
-            text=True, timeout=15, check=False,
-            env={**os.environ, "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "true",
-                 "CLOUDSDK_CORE_DISABLE_PROMPTS": "true"},
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ValueError("The configured Google CLI identity could not supply a token") from exc
-    token = login.stdout.strip()
-    if login.returncode or not token:
-        raise ValueError("The configured Google CLI identity could not supply a token")
-    return token
-
-
-def _application_default_headers(url):
-    import google.auth
-    from google.auth.transport.requests import Request as GoogleAuthRequest
-
-    credentials, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-    headers = {}
-    credentials.before_request(GoogleAuthRequest(), "POST", url, headers)
-    return headers
-
-
-def _error_fields(error):
-    fields = {"error_type": type(error).__name__}
-    code = getattr(error, "code", None)
-    if type(code) is int and 100 <= code <= 599:
-        fields["http_status"] = code
-    status = getattr(error, "status", None)
-    if isinstance(error, HTTPError):
-        try:
-            status = json.load(error).get("error", {}).get("status")
-        except (OSError, TypeError, ValueError, AttributeError):
-            pass
-    if isinstance(status, str) and re.fullmatch(r"[A-Z_]{1,48}", status):
-        fields["provider_status"] = status
-    return fields
-
-
-def _send(project_id, authorization, model, payload):
-    url = (f"https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/{VERTEX_LOCATION}"
-           f"/publishers/google/models/{model}:generateContent")
-    headers = {**authorization(url), "Content-Type": "application/json; charset=utf-8",
-               "x-goog-user-project": project_id}
-    request = Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
-    with urlopen(request, timeout=20) as response:
-        return response.status, json.load(response)
+from .vertex import (application_default_headers, bearer_headers, error_fields, google_cli_token,
+                     model_version, response_text, send)
 
 
 def check_models(send):
@@ -89,17 +36,11 @@ def check_models(send):
                 "generationConfig": {"temperature": 0., "maxOutputTokens": 256,
                                      "thinkingConfig": {"thinkingLevel": "LOW"}},
             })
-            model_version = response.get("modelVersion")
-            if not isinstance(model_version, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,180}", model_version):
-                model_version = None
-            candidates = response.get("candidates") or []
-            reply_parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
-            visible = "".join(part.get("text", "") for part in reply_parts if not part.get("thought"))
-            answer = visible.strip().strip(".!\"'`").casefold()
+            answer = response_text(response).strip().strip(".!\"'`").casefold()
             row.update({"http_status": status, "expected_result": answer == expected,
-                        "resolved_model": model_version})
+                        "resolved_model": model_version(response)})
         except Exception as exc:
-            row.update(_error_fields(exc))
+            row.update(error_fields(exc))
         row["elapsed_s"] = round(perf_counter() - started, 3)
         yield row
 
@@ -114,15 +55,11 @@ def main():
         parser.error("Set --project-id to a valid Google Cloud project ID")
 
     try:
-        if args.gcloud:
-            token = _google_cli_token()
-            def authorization(_url):
-                return {"Authorization": "Bearer " + token}
-        else:
-            authorization = _application_default_headers
-        receipts = list(check_models(lambda model, payload: _send(args.project_id, authorization, model, payload)))
+        authorization = (partial(bearer_headers, google_cli_token()) if args.gcloud
+                         else application_default_headers)
+        receipts = list(check_models(partial(send, args.project_id, authorization)))
     except Exception as exc:
-        print(json.dumps({"stage": "credential_initialization", **_error_fields(exc)}, sort_keys=True))
+        print(json.dumps({"stage": "credential_initialization", **error_fields(exc)}, sort_keys=True))
         raise SystemExit(1) from None
 
     for receipt in receipts:
