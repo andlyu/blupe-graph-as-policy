@@ -664,3 +664,21 @@ The existing public web host reported two CPUs, 1,311,116 kB of
 available RAM, and a 384 MiB memory cap for the public GaP service.
 Full perception requires a compatible environment with headroom for the
 model workers. The public site is still using its read-only launcher.
+
+### Built-in Robo-house compute
+
+A read-only inventory on December 13, 2026 found an RTX 2060 with compute
+capability 7.5, driver `595.71.05` and 5,487 of 6,144 MiB VRAM free.
+The host reported 12 online CPU threads and 4,260,872 kB of available RAM.
+The root filesystem had 5,245 MiB available, and the separate home volume
+had 23,585 MiB available. The default Python environment lacked Torch and
+SAM3. An existing Torch virtual environment was not inventoried.
+
+Splitting Grounding DINO onto the CPU and SAM3 onto the existing GPU is a
+candidate deployment. The [pinned SAM3 tool](https://github.com/graph-robots/open-robot-skills/blob/752dfbd96968d4d08379f8111765efbf6457800b/tools/sam3/tools.py)
+uses BF16 autocast on CUDA. PyTorch's
+[device capability check](https://github.com/pytorch/pytorch/blob/v2.12.0/torch/cuda/__init__.py)
+distinguishes native BF16 from the emulation probe below compute capability
+8.0. Test the actual image tools, allocation and latency on the selected
+host before promoting a command-enabled release. This inventory did not
+install packages, run inference, join a robot queue or command motion.
