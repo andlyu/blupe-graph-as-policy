@@ -14,6 +14,14 @@ window.yamApplication = {
     $('emailRunVideo').checked = false;
     $('emailRunVideo').closest('.runVideoEmailSetting').hidden = true;
     for (const id of ['openSubscriptionInstructions', 'openCodexInstructions']) $(id).hidden = true;
+    const explore = $('meetingExplore');
+    if (explore && explore.getAttribute('aria-controls') !== 'pastRunsTable') {
+      explore.setAttribute('aria-controls', 'pastRunsTable');
+      explore.addEventListener('click', event => {
+        event.stopImmediatePropagation();
+        $('pastRunsTable').scrollIntoView({block: 'start'});
+      }, {capture: true});
+    }
     document.title = 'Graph-as-Policy · BluPe';
     providerChanged(false);
   },

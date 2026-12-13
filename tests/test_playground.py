@@ -89,6 +89,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         status, _, html = await self.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertLess(html.index(b"/static/graph-as-policy.js"), html.index(b"/static/hosted.js"))
+        self.assertIn(b'id="pastRunsCloudView" hidden disabled', html)
         status, _, js = await self.request("GET", "/static/hosted.js")
         self.assertEqual(status, 200)
         self.assertNotRegex(js, rb"mailto:|tel:\+")
@@ -102,6 +103,14 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session["configured_providers"][PROVIDER]["model"], APPROACH)
         self.assertEqual(session["configured_providers"][PROVIDER]["task"], TASK)
         self.assertEqual(session["default_provider"], PROVIDER)
+        self.wire.assert_not_called()
+
+    async def test_standalone_history_does_not_schedule_model_indexing(self):
+        with patch.object(self.app.task_cloud, "schedule") as schedule:
+            status, _, body = await self.request("GET", "/api/run-catalog?view=cloud")
+        self.assertEqual(status, 400)
+        self.assertIn(b"runs table", body)
+        schedule.assert_not_called()
         self.wire.assert_not_called()
 
     async def test_route_requires_session_token_and_valid_operator_fields(self):

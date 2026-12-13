@@ -76,3 +76,24 @@ no robot session and requested no images or motion.
 Both reports lacked a controller safety hash. The pinned workspace files
 require swept collision checks. The deployed guard version and its
 predictive-contact rejection remain unverified at both stations.
+
+## Browser fixture verification
+
+The linked shared harness README, checklist template and control contract
+matched the copies in the pinned runner, based on their Git blob hashes.
+
+A loopback Chromium test used the actual native playground, with synthetic
+admission, synthetic identity and an FFmpeg test pattern. It confirmed
+editable saved identity defaults, the Graph-as-Policy label, and visible
+queue, Home, graph and motion-wait status messages. The browser submitted one
+Run request, confirmed a Stop response, played the just-stopped fixture clip,
+and sought a historical fixture clip to 2.25 s.
+
+The browser check exposed an optional task-cloud view that tried to index
+run history with an embedding model. The standalone application now opens the
+runs table and leaves the model-indexing route unavailable. The offline
+regression suite verifies that the route does not schedule indexing.
+
+This evidence covers browser behavior on the synthetic loopback fixture.
+Station admission, physical motion, recording and live-task replay remain
+subject to the physical acceptance checklist.

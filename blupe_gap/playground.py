@@ -3,7 +3,7 @@
 import asyncio
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import playground as native_playground
 from gap_core.errors import PipelineError
@@ -26,6 +26,9 @@ def _native_script() -> bytes:
     end = source.index(b"\n  }\n  function applicationContext()", start)
     source = source[:start] + b"    message('Operator attention needed. Check the station status for updates.');" + source[end:]
     changes = (
+        (b"historyModels = [], historyView = 'cloud'", b"historyModels = [], historyView = 'table'"),
+        (b"  try { historyView = localStorage.getItem('yam-past-runs-view') === 'table' ? 'table' : 'cloud'; } catch (_) {}\n",
+         b""),
         (b"else showInlineRunStage(state.status);", b"else showInlineRunStage(state.status, false, state);"),
         (b"function showInlineRunStage(status, initial = false)",
          b"function showInlineRunStage(status, initial = false, state = null)"),
@@ -35,7 +38,7 @@ def _native_script() -> bytes:
     )
     for original, replacement in changes:
         if source.count(original) != 1:
-            raise RuntimeError("The pinned BluPe inline status hook changed")
+            raise RuntimeError("The pinned BluPe browser hooks changed")
         source = source.replace(original, replacement)
     return source
 
@@ -81,7 +84,11 @@ class GaPPlayground(HostedRunner):
         marker = b'<script src="/static/hosted.js?'
         if native.count(marker) != 1:
             raise RuntimeError("The pinned BluPe playground asset hook changed")
-        return native.replace(marker, b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker)
+        return native.replace(
+            marker, b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker,
+        ).replace(
+            b'<button id="pastRunsCloudView"', b'<button id="pastRunsCloudView" hidden disabled',
+        )
 
     async def public_extension(self, scope, receive, send, headers):
         if scope["method"] == "GET":
@@ -92,6 +99,11 @@ class GaPPlayground(HostedRunner):
             if scope["path"] == "/static/hosted.js":
                 await self.respond(send, 200, self._hosted_script, "text/javascript; charset=utf-8")
                 return True
+            if scope["path"] == "/api/run-catalog":
+                query = parse_qs(scope.get("query_string", b"").decode(errors="replace"))
+                if "cloud" in query.get("view", []):
+                    await self.json(send, 400, {"error": "Use the runs table to browse replays."})
+                    return True
         return await super().public_extension(scope, receive, send, headers)
 
     def make_provider(self, model, directory):
