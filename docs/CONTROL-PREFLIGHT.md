@@ -1530,9 +1530,9 @@ the real serializer passed 13–15 trajectory packets with 173–242
 waypoints per fixture. Packet capture confirmed exact gripper endpoints,
 contiguous cursor IDs, joint pacing and preservation of the right arm.
 The camera images were rendered and the settled feedback was synthetic.
-All requests terminated in a local transport stub. The current public
-camera-only release still needs deployment of this correction. Physical
-calibration, result, timing and replay remain open.
+All requests terminated in a local transport stub. The correction later
+shipped in the [public simulation review release](#public-simulation-review-release).
+Physical calibration, result, timing and replay remain open.
 
 Both dynamics trials passed again with the corrected detector. The
 [numeric evidence](evidence/robohouse-marker-packet-preflight.json) includes
@@ -1545,3 +1545,27 @@ physical marker center was 10.8 mm above both bases, 6.8 mm below the
 nominal pickup floor for the allowed pitch range. The response retained
 the experimental calibration status. This action used zero queue
 entries, identity submissions, motion commands and retained images.
+
+## Public simulation review release
+
+December 13, 2026, 22:44 UTC. The
+[public playground](https://graph-as-policy.54.209.185.15.sslip.io/) serves
+[cfc18c99](https://github.com/andlyu/blupe-graph-as-policy/commit/cfc18c99a406b7c1168a3fae073460e3737e306b)
+in camera-only mode. [GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49174019773)
+and the host's network-isolated preflight passed all 76 tests. The host suite
+took 68.655 s. Its log SHA-256 is
+`b634c5eeef5df4fe3a04461785d86ebb908ce54677ec3ac7e4b1a8b560f8fadc`.
+
+A logged-out browser followed **Review simulation runs** from the
+playground. Both the [0° run](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/nominal)
+and the [−16.68° run](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/angled)
+rendered with their individual outcome, command count, duration and runner.
+All eight WebP frames and the [machine-readable results](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/results.json)
+matched the tested source bytes. Desktop and narrow mobile views fit
+their viewports. The anonymous session endpoint confirmed camera-only mode.
+
+A subsequent camera-only scene check on that deployment measured the
+marker center at 10.49 mm above both arm bases, 7.10 mm below the
+17.59 mm nominal pickup floor. The report still lists experimental
+calibration. The live check used only an overhead read and retained numeric
+results. No physical session or movement was initiated.

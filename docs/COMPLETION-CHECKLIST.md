@@ -640,15 +640,16 @@ before any completion claim.
   failure displayed the failed capture step and a recovery instruction.
 - Website URL:
   [Public Robo-house playground, camera-only Run](https://graph-as-policy.54.209.185.15.sslip.io/).
-- Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
+- Deployment startup evidence: The [simulation review release](CONTROL-PREFLIGHT.md#public-simulation-review-release)
+  verifies the current camera-only deployment. The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
-  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#bounded-pitch-for-lower-markers)
+  the server-side Run rejection. The [earlier pitch deployment](CONTROL-PREFLIGHT.md#bounded-pitch-for-lower-markers)
   verifies the promoted camera-only Run revision. The [earlier camera check](CONTROL-PREFLIGHT.md#current-read-only-release)
   verified disabled Run and advancing live
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [ea288add44e795608c37b19a83a8f9c929a0d6f9](https://github.com/andlyu/blupe-graph-as-policy/commit/ea288add44e795608c37b19a83a8f9c929a0d6f9).
+  [cfc18c99a406b7c1168a3fae073460e3737e306b](https://github.com/andlyu/blupe-graph-as-policy/commit/cfc18c99a406b7c1168a3fae073460e3737e306b).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
@@ -741,12 +742,11 @@ before any completion claim.
   measured about 48 mm of margin around the visible marker region and
   about 103 mm of hand separation. The full simulated body rested on the
   keyboard in physics. The final image contains a partial marker view.
-  The camera-only release candidate serves the two runs at
-  `/simulation/marker-on-keyboard/nominal` and
-  `/simulation/marker-on-keyboard/angled`. Each page links the captured
-  stages and [numeric evidence](evidence/robohouse-marker-packet-preflight.json)
-  to the saved marker workflow. Public deployment verification and
-  association with a completed physical run remain pending.
+  The public camera-only release serves the [0° rollout](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/nominal)
+  and [−16.68° rollout](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/angled).
+  Both rendered in a logged-out browser with all eight stage frames and
+  the [public numeric evidence](https://graph-as-policy.54.209.185.15.sslip.io/simulation/marker-on-keyboard/results.json).
+  Association with a completed physical run remains pending.
 - Per-run timing verification (tester/date, browser/session/network and robot
   readiness; evidence for every run in the timing table above):
 - Optional diagnostic context (site entry `t_entry`, starting state and
