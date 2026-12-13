@@ -153,6 +153,28 @@ safety configuration fingerprint. The earlier actuator-disabled fixture
 establishes rejection behavior in the installed source. The active runtime
 binding remains unverified. The three GETs requested no images or motion.
 
+### Normal queue admission and Home
+
+On December 13, 2026, the researcher requested a 60-second setup lease and
+confirmed clearance for both arms' standard Home. The public queue reported
+Robo-house connected and `queue_ready: true` while the controller was
+`DISABLED`. The normal Session API returned queue position 1 at 14:33:12 UTC.
+The matching lifecycle granted a lease at 14:33:18 UTC. The first episode and
+lease matched observation had cursor 0, `homed: true`, and `settled: true`.
+
+The leased observation omitted `safety.ok`. The strict setup observer waited
+to its deadline because that field was absent in the event. At 14:34:01 UTC,
+the public station observation during the same lease reported hardware source,
+mode `API_ACTIVE`, Home and settled flags true, safety OK and no E-stop. The
+normal Stop returned `stopped`, and the matched session was absent from the
+queue at 14:34:14 UTC. The station returned to idle `DISABLED` with
+`queue_ready: true` by the 14:34:44 UTC readback.
+
+This setup lease verified admission, Home feedback and release. The verifier
+sent no actuator packets or camera requests. The generated task's physical
+execution, onset timing, active predictive guard binding, and replay remain
+open.
+
 ### Robo-house scene survey inputs
 
 On December 13, 2026, the public calibration and observation routes and
