@@ -35,7 +35,7 @@ from blupe_gap.author import (
 from blupe_gap.marker_rgbd import MARKER_RGBD
 from blupe_gap.policy import GraphAsPolicy, ObjectObservation, yam_tools
 from blupe_gap.reference_perception import ReferencePerception, ReferencePerceptionUnavailable, SKILLS_REVISION
-from blupe_gap.task_setup import task_setup_snapshot
+from blupe_gap.task_setup import OVERHEAD_KEYBOARD, task_setup_snapshot
 from blupe_gap.transport import GaPSessionAPI
 
 FIXTURES = Path(__file__).resolve().parents[1] / ".deps/blupe/codex-runner/tests/fixtures"
@@ -1157,6 +1157,60 @@ class ControlContract(unittest.TestCase):
                     expected = camera.decode(frame, report).measure(289, 309, arm=arm)["point_base_m"]
                     np.testing.assert_allclose([estimate["center"][axis] for axis in "xyz"], expected, atol=.002)
                     self.assertGreater(estimate["extent"]["x"], .035)
+
+    def test_camera_keyboard_setup_resolves_before_the_first_packet(self):
+        station = "robot-ba8413962083809c"
+        report = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_bytes())
+        top = report["cameras"]["top"]
+        transform = np.diag([1., -1., -1., 1.])
+        transform[2, 3] = .94
+        top["T_base_camera"]["left"] = transform.tolist()
+        setup = reviewed_setup(station, report["calibration_id"], arm="left")
+        del setup["box_interior"]
+        setup.update(object_name="green marker", placement_surface=OVERHEAD_KEYBOARD)
+        graph = workflow({
+            "setup": tool("read_surface_setup"),
+            "open": tool("set_gripper", arm={"$ref": "setup.arm"}, fraction={"$ref": "setup.open_fraction"}),
+        })
+        graph["meta"] = {"task_setup_sha256": task_setup_snapshot(setup)[1]}
+        width, height = top["image_size"]
+        for scene in ("keyboard", "missing keyboard", "obstructed keyboard"):
+            with self.subTest(scene=scene):
+                camera = ApiDepth("https://offline.invalid", robot_id=station)
+                policy = self.policy(station, graph, overhead=camera, perception_mode=MARKER_RGBD,
+                                     task_setup=setup, cameras=report["cameras"])
+                rgb = np.full((height, width, 3), 210, dtype=np.uint8)
+                native = np.full((height, width), 900, dtype=np.uint16)
+                rgb[299:385, 206:216] = [50, 111, 44]
+                if scene != "missing keyboard":
+                    rgb[204:300, 342:640] = [35, 37, 40]
+                    # A narrow dark object touching the far edge must stay out
+                    # of the extracted keyboard footprint.
+                    rgb[292:430, 590:610] = [33, 33, 33]
+                if scene == "obstructed keyboard":
+                    native[229:260, 425:459] = 850
+                state = feedback(station)
+                frame = overhead_bundle(report, state["observed_at"] + .005, rgb=rgb, native=native)
+                self.sent.clear()
+                with (patch.object(camera, "read", return_value=frame),
+                      patch.object(DepthSnapshot, "age", return_value=.05)):
+                    if scene == "keyboard":
+                        self.dispatch(policy, state)
+                        surface = policy._observed_surface
+                        self.assertAlmostEqual(surface["center"]["z"], .04, delta=.003)
+                        self.assertGreater(surface["half_extents_m"][0], .13)
+                        self.assertGreater(surface["half_extents_m"][1], .045)
+                        trace = policy._recordings / "gap-trace/node_data/setup/output.json"
+                        pose = json.loads(trace.read_bytes())["placement_tool_orientation"]
+                        self.assertAlmostEqual(abs(pose["z"]), 2 ** -.5, places=3)
+                        self.assertEqual(len(self.sent), 1)
+                    else:
+                        with self.assertRaisesRegex(NodeExecutionError, {
+                            "missing keyboard": "one keyboard-shaped region",
+                            "obstructed keyboard": "obstruction",
+                        }[scene]):
+                            self.dispatch(policy, state)
+                        self.assertEqual(self.sent, [])
 
     def test_reviewed_setup_rejects_motion_on_the_other_arm(self):
         station = "yam-1"

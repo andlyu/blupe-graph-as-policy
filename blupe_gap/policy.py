@@ -30,9 +30,13 @@ from remote_yam.roboharness_control import ARMS, InputRejected, RoboHarnessContr
 from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
+from .keyboard_rgbd import KeyboardNotFound, measure_keyboard_surface
 from .marker_rgbd import MARKER_NAMES, MARKER_RGBD, MarkerNotFound, locate_green_marker
 from .reference_perception import ReferencePerception, ReferencePerceptionUnavailable, reference_camera
-from .task_setup import BoxTaskSetup, SurfaceTaskSetup, TaskSetup, task_setup_snapshot, validate_task_setup
+from .task_setup import (
+    OVERHEAD_KEYBOARD, BoxTaskSetup, PlacementSurface, SurfaceTaskSetup, TaskSetup,
+    task_setup_snapshot, validate_task_setup,
+)
 from .workflow import execute_workflow, prepare_workflow
 
 
@@ -105,6 +109,10 @@ class SurfacePlacementEvidence(TypedDict):
     gripper_fraction: float
 
 
+class ResolvedSurfaceSetup(SurfaceTaskSetup):
+    placement_tool_orientation: Quaternion
+
+
 @dataclass(frozen=True)
 class ObjectObservation:
     arm: str
@@ -137,6 +145,24 @@ def _placement_geometry(obb: OrientedBoundingBox, center: Vec3, orientation: Qua
     observed_extent = _xyz(obb["extent"], "released object half-extents")
     envelope = np.abs(relative_rotation @ _placement_rotation(obb["orientation"])) @ observed_extent
     return object_center, local_center, envelope
+
+
+def _keyboard_placement_orientation(marker: OrientedBoundingBox, surface: PlacementSurface,
+                                    grasp_orientation: Quaternion, margin: float) -> Quaternion:
+    marker_rotation = _placement_rotation(marker["orientation"])
+    surface_rotation = _placement_rotation(surface["orientation"])
+    marker_axis, surface_axis = marker_rotation[:2, 0], surface_rotation[:2, 0]
+    cross = marker_axis[0] * surface_axis[1] - marker_axis[1] * surface_axis[0]
+    angle = np.arctan2(cross, marker_axis @ surface_axis)
+    # Either end of the marker can point along the keyboard. Use the closer yaw.
+    yaw = (angle + np.pi / 2) % np.pi - np.pi / 2
+    turning = Rotation.from_rotvec([0., 0., yaw])
+    extent = _xyz(marker["extent"], "marker half-extents")
+    envelope = np.abs(surface_rotation.T @ turning.as_matrix() @ marker_rotation) @ extent
+    if np.any(np.asarray(surface["half_extents_m"]) - envelope[:2] < margin):
+        raise RunEnded("The observed marker footprint does not fit the keyboard patch")
+    tool = turning * Rotation.from_matrix(_placement_rotation(grasp_orientation))
+    return dict(zip("xyzw", tool.as_quat().tolist(), strict=True))
 
 
 class RunEnded(RuntimeError):
@@ -200,9 +226,12 @@ class GraphAsPolicy(ProgramPacketBridge):
         self._control = station_control(robot_id, calibration_report, calibration_id)
         self._calibration_id = calibration_id
         self._task_setup = deepcopy(task_setup)
+        self._observed_surface: PlacementSurface | None = None
         self._task_setup_sha256 = None
         if self._task_setup is not None:
             validate_task_setup(self._task_setup, robot_id=robot_id, calibration_id=calibration_id)
+            if self._task_setup.get("placement_surface") == OVERHEAD_KEYBOARD and not self._marker_rgbd:
+                raise ValueError("Camera-derived keyboard setup needs green-marker RGB-D")
         self._underlying_models = deepcopy(underlying_models or {})
         self.runner_name = None
         self.execution_mode = None
@@ -303,11 +332,28 @@ class GraphAsPolicy(ProgramPacketBridge):
             raise ValueError("Configure reviewed box measurements before starting the workflow")
         return deepcopy(self._task_setup)
 
-    def read_surface_setup(self) -> SurfaceTaskSetup:
+    def read_surface_setup(self) -> ResolvedSurfaceSetup:
         self._check_cancelled()
         if self._task_setup is None or "placement_surface" not in self._task_setup:
             raise ValueError("Configure a reviewed placement surface before starting the workflow")
-        return deepcopy(self._task_setup)
+        setup = deepcopy(self._task_setup)
+        setup["placement_tool_orientation"] = setup["tool_orientation"]
+        if setup["placement_surface"] == OVERHEAD_KEYBOARD:
+            frame = self.capture_overhead_rgbd()
+            snapshot = self._overhead_snapshot(frame["frame_id"])
+            try:
+                measured = measure_keyboard_surface(snapshot, setup["arm"])
+                marker = locate_green_marker(snapshot, setup["arm"])
+            except (MarkerNotFound, KeyboardNotFound) as exc:
+                raise RunEnded(str(exc)) from exc
+            setup["placement_tool_orientation"] = _keyboard_placement_orientation(
+                marker, measured, setup["tool_orientation"], setup["minimum_margin_m"],
+            )
+            self._observed_surface = deepcopy(measured)
+            setup["placement_surface"] = measured
+            self._report("executing_workflow", "Measured the keyboard landing area from overhead RGB-D.",
+                         captured_at=frame["captured_at"], placement_surface=measured)
+        return setup
 
     def plan_pose_step(self, arm: str, target_position_m: Vec3, offset_m: list[float] | None = None,
                        target_orientation: Quaternion | None = None) -> PoseStep:
@@ -537,6 +583,10 @@ class GraphAsPolicy(ProgramPacketBridge):
         if setup is None or "placement_surface" not in setup:
             raise InputRejected("Surface placement evidence requires a reviewed surface")
         surface = setup["placement_surface"]
+        if surface == OVERHEAD_KEYBOARD:
+            if self._observed_surface is None:
+                raise InputRejected("Surface placement evidence needs a measured keyboard landing area")
+            surface = self._observed_surface
         center, local_center, envelope = _placement_geometry(released.obb, surface["center"], surface["orientation"])
         half_size = np.asarray(surface["half_extents_m"])
         margin = float(np.min(half_size - np.abs(local_center[:2]) - envelope[:2]))

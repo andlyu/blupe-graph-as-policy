@@ -17,9 +17,7 @@ class MarkerNotFound(ValueError):
     pass
 
 
-def locate_green_marker(snapshot: DepthSnapshot, arm: str) -> OrientedBoundingBox:
-    if snapshot.metadata["camera"] != "top" or arm not in ("left", "right"):
-        raise MarkerNotFound("Green-marker localization needs the overhead RGB-D frame and one arm")
+def green_marker_pixels(snapshot: DepthSnapshot) -> tuple[np.ndarray, np.ndarray]:
     r, g, b = np.moveaxis(snapshot.rgb.astype(np.int16), -1, 0)
     other = np.maximum(r, b)
     green = (g >= 45) & (g - other >= 22) & (4 * g >= 5 * other)
@@ -32,23 +30,33 @@ def locate_green_marker(snapshot: DepthSnapshot, arm: str) -> OrientedBoundingBo
     height, width = green.shape
     if rows.min() == 0 or rows.max() == height - 1 or cols.min() == 0 or cols.max() == width - 1:
         raise MarkerNotFound("The green marker extends outside the overhead image")
+    return rows, cols
 
-    depth = snapshot.depth[rows, cols]
-    valid = np.isfinite(depth) & (depth > 0)
-    if valid.sum() < max(30, .8 * len(depth)):
-        raise MarkerNotFound("The green marker has too little measured depth")
-    rows, cols, depth = rows[valid], cols[valid], depth[valid]
+
+def overhead_camera_rays(snapshot: DepthSnapshot, rows, cols, arm: str):
+    if snapshot.metadata["camera"] != "top" or arm not in ("left", "right"):
+        raise ValueError("Localization needs the overhead RGB-D frame and one arm")
     camera = snapshot.calibration["cameras"]["top"]
     intrinsics = camera.get("depth_intrinsics")
     if intrinsics is None:
-        raise MarkerNotFound("Green-marker localization needs factory-aligned depth")
+        raise ValueError("Localization needs factory-aligned depth")
     if any(intrinsics["coeffs"]):
         rays = np.array([factory_ray(intrinsics, int(u), int(v)) for u, v in zip(cols, rows)])
     else:
         rays = np.column_stack(((cols - intrinsics["ppx"]) / intrinsics["fx"],
-                                (rows - intrinsics["ppy"]) / intrinsics["fy"], np.ones(len(depth))))
+                                (rows - intrinsics["ppy"]) / intrinsics["fy"], np.ones(len(rows))))
     transform = rigid(camera["T_base_camera"][arm])
-    points = (rays * depth[:, None]) @ transform[:3, :3].T + transform[:3, 3]
+    return rays @ transform[:3, :3].T, transform[:3, 3]
+
+
+def locate_green_marker(snapshot: DepthSnapshot, arm: str) -> OrientedBoundingBox:
+    rows, cols = green_marker_pixels(snapshot)
+    depth = snapshot.depth[rows, cols]
+    valid = np.isfinite(depth) & (depth > 0)
+    if valid.sum() < max(30, .8 * len(depth)):
+        raise MarkerNotFound("The green marker has too little measured depth")
+    rays, origin = overhead_camera_rays(snapshot, rows[valid], cols[valid], arm)
+    points = rays * depth[valid, None] + origin
 
     # Fit the long axis in the arm-base plane. Keep the full observed extent,
     # including the height range used to verify support on the keyboard.

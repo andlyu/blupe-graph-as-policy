@@ -143,9 +143,17 @@ arm base. The graph detects the marker before sending its first command and
 calculates the pickup approach from that observation. This setting uses no
 perception model or GPU. Omit the reference-worker arguments for this mode.
 
-The setup file uses `placement_surface` for the destination. Its `center`
-is the center of the reviewed keyboard area on the support plane. The workflow
-calculates release and withdrawal relative to that area each run.
+Set `"placement_surface": "overhead_keyboard"` in the reviewed arm and grasp
+configuration to measure the destination from the top camera. The graph finds
+the keyboard to the right of the marker, checks that the selected patch has
+consistent depth, and measures its position and extent before sending a packet.
+It uses the keyboard's long edge to calculate placement yaw while preserving the
+reviewed grasp orientation for pickup. The run trace retains the measured target.
+The arm, calibration and grasp settings remain part of the workflow binding.
+
+Alternatively, a reviewed fixed placement surface can be supplied as an object.
+Its `center` is the center of the keyboard area on the support plane. The
+workflow calculates release and withdrawal relative to that area each run.
 `half_extents_m` gives the two planar half extents. `orientation` gives
 the planar axes and upward normal as a `{w,x,y,z}` unit quaternion.
 `contact_tolerance_m` gives the reviewed error allowance for the bottom

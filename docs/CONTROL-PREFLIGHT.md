@@ -1081,3 +1081,25 @@ HTTP 200. The session reported the marker task, CPU RGB-D perception, and
 the reviewed setup message in read-only mode. The public check sent no
 robot queue, motion, camera or model request. Physical execution and replay
 remain pending.
+
+## Keyboard landing area from the top camera
+
+The researcher directed the integration to obtain both task locations from
+Robo-house's top camera. In the `overhead_keyboard` placement mode the
+marker workflow measures the landing patch at the start of each run. It
+locates the long keyboard region to the right of the marker, checks the
+depth coverage and fitted surface, and aligns the marker along the keyboard
+for placement. The run trace retains the measured surface. The verified arm
+and grasp settings still bind to the workflow.
+
+A paired Robo-house frame captured at 17:19:33 UTC on December 13 located
+the marker at approximately `[0.266, -0.160, 0.010]` m. It estimated a
+keyboard landing area centered at `[0.350, -0.465, 0.027]` m with planar
+half extents about 144 × 66 mm in the left-arm base. CPU processing for
+both objects took 0.0158 s. The native camera report labels the extrinsics
+provisional. This check retained numeric results and issued no motion.
+
+The offline native RGB-D fixture measured the clear area and checked the
+derived placement angle. The graph sent zero packets for a missing or
+obstructed keyboard. The exact marker graph uses the resolved placement
+orientation on release and withdrawal and checks placement after release.

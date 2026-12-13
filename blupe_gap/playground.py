@@ -259,6 +259,11 @@ class GaPPlayground(HostedRunner):
                 data["gap_launch_notice"] = (
                     "Read-only playground. This workflow needs a reviewed setup for the robot arm and work area."
                 )
+                if self.perception_mode == MARKER_RGBD:
+                    data["gap_launch_notice"] = (
+                        "Read-only playground. The top camera can locate the pen and keyboard. "
+                        "Run needs a reviewed setup for the arm and grasp."
+                    )
         return {**data, "default_provider": PROVIDER,
                 "read_only": not self.hardware_control, "configured_providers": {PROVIDER: {
             "label": APPROACH, "model": APPROACH, "task": self.task_prompt,

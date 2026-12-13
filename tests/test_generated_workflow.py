@@ -55,7 +55,7 @@ def check(bound, digest, rejected_by, *, marker=False):
 
     def setup():
         events.append("setup")
-        return task_setup
+        return {**task_setup, "placement_tool_orientation": task_setup["tool_orientation"]} if marker else task_setup
 
     def capture():
         nonlocal current_capture

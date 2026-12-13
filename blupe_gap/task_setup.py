@@ -4,7 +4,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from gap_core.types import OrientedBoundingBox, Quaternion, Vec3
 from remote_yam.controller_workspace import workspace_for_robot
@@ -16,6 +16,9 @@ class PlacementSurface(TypedDict):
     half_extents_m: list[float]
     orientation: Quaternion
     contact_tolerance_m: float
+
+
+OVERHEAD_KEYBOARD = "overhead_keyboard"
 
 
 class _PickAndPlaceSetup(TypedDict):
@@ -48,7 +51,11 @@ class SurfaceTaskSetup(_PickAndPlaceSetup):
     placement_surface: PlacementSurface
 
 
-TaskSetup = BoxTaskSetup | SurfaceTaskSetup
+class CameraSurfaceTaskSetup(_PickAndPlaceSetup):
+    placement_surface: Literal["overhead_keyboard"]
+
+
+TaskSetup = BoxTaskSetup | SurfaceTaskSetup | CameraSurfaceTaskSetup
 
 
 def _setup_fields(setup):
@@ -77,7 +84,11 @@ def validate_task_setup(setup: TaskSetup, *, robot_id: str, calibration_id: str)
         vector(setup[key], 3, key)
     _quaternion(setup["tool_orientation"], "tool_orientation")
 
-    if "placement_surface" in setup:
+    smallest_extent = None
+    if setup.get("placement_surface") == OVERHEAD_KEYBOARD:
+        # The run checks the measured extent before enabling the approach.
+        pass
+    elif "placement_surface" in setup:
         surface = setup["placement_surface"]
         fields(surface, PlacementSurface.__annotations__)
         fields(surface["center"], "xyz")
@@ -100,7 +111,7 @@ def validate_task_setup(setup: TaskSetup, *, robot_id: str, calibration_id: str)
         _quaternion(interior["orientation"], "box interior orientation")
         smallest_extent = min(number(interior["extent"][axis], "box interior half-extent") for axis in "xyz")
     margin = number(setup["minimum_margin_m"], "minimum_margin_m", 0)
-    if margin >= smallest_extent:
+    if smallest_extent is not None and margin >= smallest_extent:
         raise ValueError("Placement margin must be smaller than every reviewed target half-extent")
 
     for key in ("minimum_lift_m", "maximum_grasp_hand_distance_m", "minimum_placement_hand_distance_m"):

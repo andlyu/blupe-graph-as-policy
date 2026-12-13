@@ -330,7 +330,8 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.app = GaPPlayground(**read_config(self.config_path), hardware_control=False)
         session = await self.connect()
         self.assertTrue(session["read_only"])
-        self.assertIn("needs a reviewed setup", session["gap_launch_notice"])
+        self.assertIn("The top camera can locate the pen and keyboard", session["gap_launch_notice"])
+        self.assertIn("Run needs a reviewed setup for the arm and grasp", session["gap_launch_notice"])
         method = session["configured_providers"][PROVIDER]["underlying_models"]["perception"]
         self.assertEqual(method, {
             "method": MARKER_RGBD, "input": "paired overhead RGB-D", "processor": "CPU", "model": None,

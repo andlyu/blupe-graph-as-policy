@@ -336,7 +336,7 @@
               "$ref": "setup.release_offset_m"
             },
             "target_orientation": {
-              "$ref": "setup.tool_orientation"
+              "$ref": "setup.placement_tool_orientation"
             }
           }
         },
@@ -369,7 +369,7 @@
               "$ref": "setup.release_offset_m"
             },
             "target_orientation": {
-              "$ref": "setup.tool_orientation"
+              "$ref": "setup.placement_tool_orientation"
             }
           }
         },
@@ -399,7 +399,7 @@
               "$ref": "setup.withdraw_offset_m"
             },
             "target_orientation": {
-              "$ref": "setup.tool_orientation"
+              "$ref": "setup.placement_tool_orientation"
             }
           }
         },
@@ -432,7 +432,7 @@
               "$ref": "setup.withdraw_offset_m"
             },
             "target_orientation": {
-              "$ref": "setup.tool_orientation"
+              "$ref": "setup.placement_tool_orientation"
             }
           }
         },
