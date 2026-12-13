@@ -269,12 +269,25 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(serve.call_args.kwargs["port"], 8081)
         session = await self.connect()
         self.assertTrue(session["read_only"])
+        self.assertNotIn("gap_launch_notice", session)
         visitor = next(iter(self.app.visitors.values()))
         with patch.object(visitor.controller, "join_and_run") as admit:
             status, _, body = await self.request("POST", "/api/run", payload=self.payload())
         self.assertEqual(status, 503)
         self.assertIn(b"playground is read-only", body)
         admit.assert_not_called()
+        self.wire.assert_not_called()
+
+    async def test_read_only_playground_explains_unbound_workflow(self):
+        candidate = Path(__file__).resolve().parents[1] / "workflows/robohouse-block-in-box/workflow.json"
+        shutil.copyfile(candidate, self.workflow_path)
+        self.app.hardware_control = False
+        session = await self.connect()
+        self.assertTrue(session["read_only"])
+        self.assertIn("needs a reviewed setup", session["gap_launch_notice"])
+        status, _, script = await self.request("GET", "/static/hosted.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"session.gap_launch_notice", script)
         self.wire.assert_not_called()
 
     def test_command_enabled_launcher_requires_recorder_before_serving(self):

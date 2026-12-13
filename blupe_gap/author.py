@@ -16,14 +16,13 @@ from . import GRAPH_GENERATION_MODEL, VERTEX_LOCATION
 from .policy import yam_tools
 from .task_setup import load_task_setup, task_setup_snapshot
 from .vertex import bearer_headers, error_fields, google_cli_token, model_version, response_text, send
-from .workflow import prepare_workflow
+from .workflow import UNBOUND_SETUP, prepare_workflow
 
 
 MODEL = GRAPH_GENERATION_MODEL
 REGION = VERTEX_LOCATION
 TEMPERATURE = 0.3
 MAX_SUBGRAPHS = 12
-UNBOUND_SETUP = "unbound"
 
 CONTRACT = """You are authoring a GaP v3 robot workflow for BluPe's bounded YAM runner.
 Return only a JSON object. Work with the supplied station, arm and task details.

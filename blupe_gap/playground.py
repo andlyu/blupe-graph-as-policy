@@ -18,6 +18,7 @@ from . import APPROACH, PROVIDER
 from .policy import GraphAsPolicy
 from .task_setup import TaskSetup, validate_task_setup
 from .transport import GaPSessionAPI
+from .workflow import UNBOUND_SETUP
 
 
 def _native_script() -> bytes:
@@ -46,8 +47,8 @@ def _native_script() -> bytes:
         (b"message(launchVersion === null ? error.message : '', launchVersion === null);",
          b"message(error.message, true);"),
         (b"'Reviewing prompt'", b"'Checking run setup'"),
-        (b"Read-only local preview. Relaunch without --read-only to run tasks.",
-         b"Read-only playground. Robot runs are disabled."),
+        (b"'Read-only local preview. Relaunch without --read-only to run tasks.'",
+         b"session.gap_launch_notice || 'Read-only playground. Robot runs are disabled.'"),
         (b"  function render(state) {",
          b"  function render(state) {\n    window.yamApplication?.observeRunTiming?.(state, $);"),
         (b"function showInlineRunStage(status, initial = false)",
@@ -210,6 +211,16 @@ class GaPPlayground(HostedRunner):
 
     async def session_extension(self, cookies, visitor):
         data, headers = await super().session_extension(cookies, visitor)
+        if not self.hardware_control:
+            try:
+                workflow = json.loads(self.workflow_path.read_bytes())
+            except (OSError, ValueError):
+                workflow = None
+            meta = workflow.get("meta") if isinstance(workflow, dict) else None
+            if isinstance(meta, dict) and meta.get("task_setup_sha256") == UNBOUND_SETUP:
+                data["gap_launch_notice"] = (
+                    "Read-only playground. This workflow needs a reviewed setup for the robot arm, block and box."
+                )
         return {**data, "default_provider": PROVIDER,
                 "read_only": not self.hardware_control, "configured_providers": {PROVIDER: {
             "label": APPROACH, "model": APPROACH, "task": self.task_prompt,

@@ -9,6 +9,9 @@ from gap_core.errors import GraphValidationError, GuardLimitExceeded, PipelineEr
 from gap_core.tools import ToolRegistry
 
 
+UNBOUND_SETUP = "unbound"
+
+
 def prepare_workflow(path: Path, registry: ToolRegistry, *, task_setup_sha256: str | None = None):
     if path.name != "workflow.json":
         raise ValueError("A GaP artifact must be named workflow.json")
