@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 import sqlite3
 import time
 from functools import partial
@@ -18,6 +19,7 @@ from remote_yam.integration_runs import IntegrationRuns
 from remote_yam.roboharness_replay import API as PUBLIC_CAMERA_ORIGIN, PublicCameraReplay
 
 from . import APPROACH, PROVIDER
+from .camera_run import camera_artifact, run_camera_graph
 from .keyboard_rgbd import KeyboardNotFound
 from .marker_reach import inspect_marker_scene
 from .marker_rgbd import MARKER_NAMES, MARKER_RGBD, MarkerNotFound
@@ -53,6 +55,24 @@ def _native_script() -> bytes:
     end = source.index(b"\n  }\n  function applicationContext()", start)
     source = source[:start] + b"    message('Operator attention needed. Check the station status for updates.');" + source[end:]
     changes = (
+        (b"    const readOnly = $('runForm').dataset?.readOnly === 'true';",
+         b"    const readOnly = $('runForm').dataset?.readOnly === 'true';\n"
+         b"    const cameraRun = window.yamApplication?.cameraRun === true;"),
+        (b"    $('run').disabled = readOnly ||", b"    $('run').disabled = (readOnly && !cameraRun) ||"),
+        (b"    $('openLocalRun').disabled = readOnly ||",
+         b"    $('openLocalRun').disabled = (readOnly && !cameraRun) ||"),
+        (b"    window.yamRunnerIdentity.remember();",
+         b"    window.yamRunnerIdentity.remember();\n"
+         b"    if (window.yamApplication?.cameraRun) {\n"
+         b"      submitting = true; buttons(); $('localRunDialog').close();\n"
+         b"      try { await window.yamApplication.runCamera(applicationContext()); }\n"
+         b"      finally { submitting = false; buttons(); }\n"
+         b"      return;\n"
+         b"    }"),
+        (b"    send.setAttribute('aria-label', steering ?",
+         b"    send.setAttribute('aria-label', window.yamApplication?.cameraRun ? quickLabel : steering ?"),
+        (b"    const quickLabel = steering ?", b"    const quickLabel = running && window.yamApplication?.cameraRun "
+         b"? 'Running...' : steering ?"),
         (b"historyModels = [], historyView = 'cloud'", b"historyModels = [], historyView = 'table'"),
         (b"  try { historyView = localStorage.getItem('yam-past-runs-view') === 'table' ? 'table' : 'cloud'; } catch (_) {}\n",
          b""),
@@ -93,7 +113,7 @@ class GaPPlayground(HostedRunner):
     def __init__(self, *, workflow_path: Path, task: str, calibration_id: str,
                  underlying_models: dict, session_api: str, robot_id: str,
                  state_root: Path, reference_perception=None, task_setup: TaskSetup | None = None,
-                 perception_mode: str | None = None, **kwargs):
+                 perception_mode: str | None = None, camera_runs: bool = False, **kwargs):
         parsed = urlsplit(session_api)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
                 or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
@@ -111,6 +131,12 @@ class GaPPlayground(HostedRunner):
                 "placement_surface" not in task_setup or task_setup["object_name"].lower() not in MARKER_NAMES
             ):
                 raise ValueError("Green-marker RGB-D requires the reviewed marker-and-surface setup")
+        if camera_runs:
+            if kwargs.get("hardware_control") or task_setup is not None or perception_mode != MARKER_RGBD:
+                raise ValueError("Camera-only graph runs require the unbound read-only marker configuration")
+            camera_artifact(workflow_path, robot_id, task.strip())
+        self.camera_runs = camera_runs
+        self.camera_run_root = state_root / "camera-runs"
         self.workflow_path = workflow_path
         self.task_setup = task_setup
         self.task_prompt = task.strip()
@@ -157,7 +183,8 @@ class GaPPlayground(HostedRunner):
             marker, b'<link rel="stylesheet" href="/static/graph-as-policy.css">\n  '
             b'<script src="/static/graph-as-policy.js" defer></script>\n  ' + marker,
         ).replace(
-            status, status + b'<div id="gapScene" hidden>'
+            status, status + b'<div id="gapCameraStatus" role="status" aria-live="polite" hidden></div>'
+            b'<div id="gapScene" hidden>'
             b'<button type="button" id="gapCheckScene">Check pen and keyboard</button>'
             b'<span id="gapSceneResult" role="status" aria-live="polite" aria-atomic="true">'
             b'Read the top camera without moving the arms.</span></div>'
@@ -172,6 +199,14 @@ class GaPPlayground(HostedRunner):
 
     async def public_extension(self, scope, receive, send, headers):
         if scope["method"] == "GET":
+            match = re.fullmatch(r"/api/marker-runs/([0-9a-f]{32})", scope["path"])
+            if match:
+                try:
+                    data = (self.camera_run_root / (match[1] + ".json")).read_bytes()
+                except FileNotFoundError:
+                    raise RequestError(404, "No camera run with that ID.") from None
+                await self.respond(send, 200, data, "application/json; charset=utf-8")
+                return True
             if scope["path"] == "/static/graph-as-policy.css":
                 asset = Path(__file__).with_name("playground.css").read_bytes()
                 await self.respond(send, 200, asset, "text/css; charset=utf-8")
@@ -200,21 +235,38 @@ class GaPPlayground(HostedRunner):
             camera.connection.close()
 
     async def action_extension(self, path, visitor, payload, cookies, send):
-        if path != "/api/marker-scene":
+        run = path == "/api/marker-run"
+        if run and (not self.camera_runs or self.hardware_control):
+            raise RequestError(403, "Live camera-only runs are unavailable on this deployment.")
+        if not run and path != "/api/marker-scene":
             return await super().action_extension(path, visitor, payload, cookies, send)
         if self.perception_mode != MARKER_RGBD:
             raise RequestError(404, "This workflow has no green pen detector.")
-        if payload:
+        if run:
+            runner = payload.get("runner_name")
+            if (set(payload) != {"runner_name"} or not isinstance(runner, str)
+                    or not 1 <= len(runner.strip()) <= 32 or not runner.isprintable()
+                    or runner.strip().lower() in {"anonymous", "automated", "autonomous", "guest"}
+                    or "@" in runner or not any(c.isalpha() for c in runner)):
+                raise RequestError(400, "Enter your public name without contact information.")
+        elif payload:
             raise RequestError(400, "The check uses only the configured station and top camera.")
         if self._checking_scene.locked() or time.monotonic() < self._next_scene_check:
             raise RequestError(429, "The top camera is busy. Try again in a few seconds.")
         async with self._checking_scene:
             self._next_scene_check = time.monotonic() + 3
             try:
-                result = await asyncio.to_thread(self._inspect_scene)
+                if run:
+                    result = await asyncio.to_thread(run_camera_graph, self.workflow_path, self.robot_id,
+                                                     self.calibration_id, self.task_prompt, runner.strip(),
+                                                     self.camera_run_root)
+                else:
+                    result = await asyncio.to_thread(self._inspect_scene)
             except (MarkerNotFound, KeyboardNotFound) as exc:
                 raise RequestError(422, f"{exc}. Check the overhead view and try again.") from None
-            except (ValueError, RuntimeError, OSError) as exc:
+            except (ValueError, RuntimeError, OSError, PipelineError) as exc:
+                if run:
+                    raise RequestError(503, "The camera workflow failed. No arm commands were sent.") from None
                 logger.warning("Scene inspection unavailable (%s)", type(exc).__name__)
                 raise RequestError(503, "No fresh calibrated top frame. Check the camera and try again.") from None
         await self.json(send, 200, result)
@@ -308,6 +360,11 @@ class GaPPlayground(HostedRunner):
                         "Read-only playground. The top camera can locate the pen and keyboard. "
                         "Run needs a reviewed setup for the arm and grasp."
                     )
+        if self.camera_runs:
+            data["gap_camera_run"] = True
+            data["gap_launch_notice"] = (
+                "Run Graph-as-Policy on the live top camera. The graph stops before arm movement."
+            )
         return {**data, "default_provider": PROVIDER,
                 "read_only": not self.hardware_control, "configured_providers": {PROVIDER: {
             "label": APPROACH, "model": APPROACH, "task": self.task_prompt,

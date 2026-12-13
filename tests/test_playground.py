@@ -22,6 +22,7 @@ from remote_yam.submission_log import LoggedEvents
 
 from blupe_gap import APPROACH, PROVIDER
 from blupe_gap.__main__ import main, read_config
+from blupe_gap.camera_run import MARKER_GRAPH
 from blupe_gap.marker_rgbd import MARKER_RGBD
 from blupe_gap.playground import GaPPlayground
 from blupe_gap.reference_perception import ReferencePerception
@@ -324,7 +325,7 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"session.gap_launch_notice", script)
         self.wire.assert_not_called()
 
-    async def test_scene_check_uses_fresh_depth_on_both_arms_without_any_run(self):
+    def marker_frame(self):
         station = "robot-ba8413962083809c"
         report = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_bytes())
         profile = workspace_for_robot(station)
@@ -339,6 +340,66 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         rgb = np.full((height, width, 3), 210, dtype=np.uint8)
         rgb[299:385, 206:216] = [50, 111, 44]
         rgb[204:300, 342:640] = [35, 37, 40]
+        return station, report, rgb, width, height
+
+    async def test_camera_run_stops_in_the_real_marker_graph_and_retains_no_private_fields(self):
+        station, report, rgb, width, height = self.marker_frame()
+        task = json.loads(MARKER_GRAPH.read_bytes())["meta"]["description"]
+        self.config_path.write_text(json.dumps({**self.config, "robot_id": station, "task": task,
+            "workflow_path": str(MARKER_GRAPH), "perception_mode": MARKER_RGBD,
+            "calibration_id": report["calibration_id"]}))
+        cfg = read_config(self.config_path)
+        with self.assertRaises(ValueError):
+            GaPPlayground(**cfg, hardware_control=True, camera_runs=True)
+        with self.assertRaises(ValueError):
+            GaPPlayground(**{**cfg, "workflow_path": self.workflow_path}, hardware_control=False, camera_runs=True)
+        self.app = GaPPlayground(**cfg, hardware_control=False, camera_runs=True)
+        self.addCleanup(shutil.rmtree, self.app.root, True)
+        path = "/api/marker-run"
+        self.assertEqual((await self.request("POST", path))[0], 401)
+        session = await self.connect()
+        self.assertTrue(session["gap_camera_run"] and session["read_only"])
+        visitor = next(iter(self.app.visitors.values()))
+        runner = {"runner_name": "Fixture Runner"}
+        with (patch.object(visitor.controller, "join_and_run") as admit,
+              patch.object(self.app.replays, "start") as recorder,
+              patch("blupe_gap.camera_run.ApiDepth.read") as read,
+              patch("blupe_gap.policy.RoboHarnessControl.build") as build):
+            for body in ({}, {"runner_name": "Anonymous"}, {"runner_name": "x@example.invalid"},
+                         {**runner, "email": "test@example.invalid"}, {**runner, "arm": "left"}):
+                self.assertEqual((await self.request("POST", path, payload=body))[0], 400)
+            read.assert_not_called()
+            for depth, expected in ((925, "below_vertical_reach"), (895, "missing_grasp"),
+                                    (0, "scene_unresolved"), (None, "camera_unavailable")):
+                self.app._next_scene_check = 0.
+                native = np.full((height, width), 900, dtype=np.uint16)
+                native[299:385, 206:216] = depth or 0
+                frame = overhead_bundle(report, time.time() - .1, rgb=rgb, native=native)
+                read.side_effect = [json.dumps(report), frame if depth is not None else OSError("private error")]
+                status, _, body = await self.request("POST", path, payload=runner)
+                self.assertEqual(status, 200, body)
+                receipt = json.loads(body)
+                self.assertEqual(receipt["runner_name"], runner["runner_name"])
+                self.assertEqual(receipt["model"], APPROACH)
+                self.assertEqual(receipt["execution_mode"], "camera_only")
+                self.assertEqual(receipt["stop"]["reason"], expected)
+                self.assertFalse(receipt["motion_sent"] or receipt["placement_verified"])
+                self.assertEqual(receipt["status"], "stopped")
+                self.assertEqual(len(receipt["steps"]), 1 if depth is None else 2)
+                self.assertNotRegex(body, rb"email|private error|lease_id|session_id|csrf")
+                cookie, self.cookie = self.cookie, None
+                result = await self.request("GET", "/api/marker-runs/" + receipt["run_id"])
+                self.cookie = cookie
+                self.assertEqual(result[0], 200)
+                self.assertEqual(json.loads(result[2]), receipt)
+            self.assertEqual((await self.request("POST", "/api/run", payload=self.payload()))[0], 503)
+        admit.assert_not_called()
+        recorder.assert_not_called()
+        build.assert_not_called()
+        self.wire.assert_not_called()
+
+    async def test_scene_check_uses_fresh_depth_on_both_arms_without_any_run(self):
+        station, report, rgb, width, height = self.marker_frame()
         self.config_path.write_text(json.dumps({**self.config, "robot_id": station,
             "perception_mode": MARKER_RGBD, "calibration_id": report["calibration_id"]}))
         self.app = GaPPlayground(**read_config(self.config_path), hardware_control=False)

@@ -41,9 +41,13 @@ def main():
     parser.add_argument("--config", required=True, type=Path, help="Operator-owned playground JSON")
     parser.add_argument("--port", type=int, default=8080, help="Loopback port for the HTTPS reverse proxy")
     parser.add_argument("--read-only", action="store_true", help="Serve the playground without admitting robot runs")
+    parser.add_argument("--camera-runs", action="store_true",
+                        help="Run the unbound marker graph until its grasp check, with no hardware control")
     parser.add_argument("--reference-skills", type=Path, help="Pinned Open Robot Skills checkout with installed reference tool bundles")
     parser.add_argument("--reference-worker", help="OpenSSH host alias for private GPU perception")
     args = parser.parse_args()
+    if args.camera_runs and not args.read_only:
+        parser.error("Camera-only graph runs require --read-only")
     if args.reference_worker and not args.reference_skills:
         parser.error("--reference-worker requires --reference-skills")
     with ExitStack() as resources:
@@ -51,7 +55,7 @@ def main():
             config = read_config(args.config)
             if config.get("perception_mode") == MARKER_RGBD and args.reference_skills:
                 parser.error("Use either green-marker RGB-D or the reference perception workers")
-            app = GaPPlayground(**config, hardware_control=not args.read_only)
+            app = GaPPlayground(**config, hardware_control=not args.read_only, camera_runs=args.camera_runs)
             if not args.read_only:
                 if not app.replays.ready():
                     parser.error("Physical runs require FFmpeg for replay recording. Install FFmpeg or use --read-only.")

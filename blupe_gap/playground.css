@@ -22,3 +22,20 @@
 #gapSceneResult { flex: 1 1 260px; }
 #gapSceneResult[data-warn="true"] { color: #964309; }
 .meetingConsole .meetingPromptDock #gapSceneResult[data-warn="true"] { color: #ffd493; }
+#runForm[data-camera-run="true"] #composerSend {
+  width: auto;
+  min-width: 74px;
+  border-radius: 22px;
+  padding: 0 18px;
+  font: 600 14px/1.3 system-ui, sans-serif;
+}
+#runForm[data-camera-run="true"] #composerSend > span { display: none; }
+#runForm[data-camera-run="true"] #composerSend::after { content: attr(aria-label); }
+#runForm[data-camera-run="true"] #composerSend[data-running="true"] { background: #536889; }
+#gapCameraStatus:not([hidden]) {
+  margin: 7px 0 2px;
+  color: #153968;
+  font: 500 13px/1.45 system-ui, sans-serif;
+}
+.meetingConsole .meetingPromptDock #gapCameraStatus { color: #e4efff; }
+#gapCameraStatus a { color: inherit; text-decoration: underline; }

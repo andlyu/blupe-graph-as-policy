@@ -7,10 +7,23 @@ window.yamApplication = {
     if (!choice) return;
     $('provider').replaceChildren(choice);
     $('provider').value = choice.value;
+    this.cameraRun = session.read_only === true && session.gap_camera_run === true;
+    $('runForm').dataset.cameraRun = String(this.cameraRun);
     $('email').required = true;
+    if (this.cameraRun) $('email').required = false;
     document.querySelector('label[for="email"]').textContent = 'Email';
     $('emailHelp').textContent = 'Used for the robot queue. Your email is kept out of public run details.';
     $('runnerIdentity').querySelector('.help').textContent = 'Your name will appear with your public run.';
+    const status = $('gapCameraStatus');
+    status.hidden = !this.cameraRun;
+    if (this.cameraRun) {
+      $('localRunTitle').textContent = 'Run Graph-as-Policy';
+      $('runnerIdentity').querySelector('.help').textContent =
+        'Your name is public with this camera run. No arm movement or queue entry.';
+      $('emailHelp').textContent = 'Optional. Your email stays in this browser for camera runs.';
+      document.querySelector('label[for="email"]').textContent = 'Email (optional)';
+      status.textContent = 'Live camera only · Run checks the pen and keyboard before any arm movement.';
+    }
     $('emailRunVideo').checked = false;
     $('emailRunVideo').closest('.runVideoEmailSetting').hidden = true;
     for (const id of ['openSubscriptionInstructions', 'openCodexInstructions']) $(id).hidden = true;
@@ -54,6 +67,28 @@ window.yamApplication = {
         button.disabled = false;
       }
     };
+  },
+
+  async runCamera({ $, api }) {
+    const status = $('gapCameraStatus');
+    const button = $('gapCheckScene');
+    button.disabled = true;
+    status.textContent = 'Running Graph-as-Policy · Reading color and depth from the top camera…';
+    try {
+      const run = await api('/api/marker-run', {runner_name: $('runnerName').value.trim()});
+      const step = run.stop.node === 'capture_initial' ? 'camera capture' : 'grasp check';
+      status.textContent = `${run.model} · ${run.runner_name} · Stopped at ${step}. ${run.stop.detail} No arm movement. `;
+      const link = document.createElement('a');
+      link.href = '/api/marker-runs/' + encodeURIComponent(run.run_id);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'View run details';
+      status.append(link);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
   },
 
   runLabel() { return 'Run Graph-as-Policy'; },
