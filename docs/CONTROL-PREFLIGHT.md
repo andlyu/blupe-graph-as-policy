@@ -310,3 +310,7 @@ passed all 31 tests in 9.246 s of test time. This verifies integration
 wiring. Live Vertex access, GPU-hosted bundle startup and checkpoint
 resolution, the agent-generated workflow, and physical task evidence are
 still pending.
+
+The first clean CI environment exposed an undeclared OpenCV import in the
+reference crop-sheet code. The runtime requirements now include the pinned
+headless OpenCV package used by the local fixture.
