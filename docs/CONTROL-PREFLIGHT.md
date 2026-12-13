@@ -1406,3 +1406,34 @@ pad reach. The station calibration was still provisional.
 This deployment retains both `--read-only` and `--camera-runs`. No identity,
 queue request, motion, robot recording, physical replay or placement
 verification occurred in this check. No generated test clip was published.
+
+## Full marker workflow through the leased controller
+
+On December 13, 2026, the [control test](../tests/test_control_contract.py)
+`test_marker_route_checked_from_home_through_withdrawal_before_first_packet`
+ran the bound marker fixture through the pinned BluPe `RunnerController`.
+The test supplied synthetic queue, admission and Home events. Station
+safety arrived separately from the lease observation, matching the shape
+seen in the [Robo-house setup lease](#normal-queue-admission-and-home).
+The real GaP executor and runner handled feedback reconciliation, packet
+generation, serialization, progress, settled observations and completions.
+The HTTP transport was a spy. All observations, detections, measured
+positions and gateway events in this test were fixtures.
+
+For the raised example the local test observed 14 packets and 203 waypoints
+through the verified placement and normal policy completion request.
+The controller did not proceed on a final observation alone. It required a
+matching trajectory completion. A changed lease following the first packet
+ended the graph before the second packet. The tabletop, clearance and
+unreachable path cases produced zero outgoing commands. The complete local
+suite passed 73 tests in 16.900 s with
+`bash tools/run.sh -m unittest discover -s tests -v`.
+
+At 19:31 UTC the anonymous **Check pen and keyboard** action measured a
+marker top of 19.0 mm and a center of 9.2 mm in both bases. The nominal
+vertical pad floor remained 20.5 mm. Both centers were in horizontal range.
+The station reported a provisional camera transform. At 19:32 UTC the
+normal Robo-house queue reported connected hardware, ready for admission,
+with no queued entries. Idle mode was disabled. This inspection used no
+queue entry, identity submission, arm command or physical recording.
+The website remains on the previously verified camera-only release.

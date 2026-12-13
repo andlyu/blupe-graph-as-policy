@@ -26,7 +26,7 @@ from remote_yam.controller import RunnerController
 from remote_yam.controller_workspace import workspace_for_robot
 from remote_yam.rgbd_native import encode, reconstruct
 from remote_yam.roboharness_control import MAX_JOINT_STEP_RAD
-from remote_yam.session import MAX_WAYPOINTS_PER_PACKET, SessionAPIError
+from remote_yam.session import MAX_WAYPOINTS_PER_PACKET, SCHEMA_VERSION, SessionAPIError
 from remote_yam.providers import PolicyComplete
 
 from blupe_gap.author import (
@@ -1240,6 +1240,67 @@ class ControlContract(unittest.TestCase):
                             self.dispatch(policy, state)
                         self.assertEqual(self.sent, [])
 
+    def run_marker_events(self, policy, state, *, lose_lease=False):
+        """Drive the real controller with the two distinct sources of hardware feedback."""
+        station = state["jetson_id"]
+        api = self.api(station)
+        runner = RunnerController(api, robot_id=station)
+        runner._session_id, runner._provider = "offline", policy
+        runner._run_duration_s = 60
+
+        def event(kind, **payload):
+            runner._handle_event({
+                "schema_version": SCHEMA_VERSION, "session_id": "offline",
+                "episode_id": state["episode_id"], "timestamp": time.time(),
+                "type": kind, "payload": payload,
+            })
+
+        def monitor(*_):
+            # The public monitor supplies safety and joint positions, never a lease.
+            values = {k: v for k, v in state.items() if k not in ("episode_id", "lease_id", "step_id")}
+            return {**values, "observed_at": time.time(), "mode": "API_ACTIVE",
+                    "safety": {"ok": True, "estop_engaged": False, "contact_count": 0}}
+
+        def observe():
+            runner.update_monitor_observation(monitor())
+            event("observation", **{k: v for k, v in state.items() if k not in ("safety", "source", "jetson_id")})
+
+        def session(*_):
+            return {"status": "running", "episode_id": state["episode_id"],
+                    "lease_id": "new-lease" if lose_lease and state["step_id"] else state["lease_id"],
+                    "latest_observation_step": state["step_id"], "active_trajectory": None}
+
+        with (patch.object(api, "get_session", side_effect=session),
+              patch.object(api, "get_robot_observation", side_effect=monitor),
+              patch.object(runner, "stop") as stopped):
+            event("queue_update", position=1)
+            event("lifecycle", state="preparing", reason="jetson_leased")
+            event("lifecycle", state="running", reason="first_observation", lease_id=state["lease_id"])
+            observe()
+            for index in range(32):
+                if stopped.called:
+                    break
+                self.assertEqual(len(self.sent), index + 1)
+                packet = self.sent[-1]
+                self.assertEqual(packet["lease_id"], state["lease_id"])
+                self.assertEqual(packet["episode_id"], state["episode_id"])
+                self.assertEqual(packet["waypoints"][0]["step_id"], state["step_id"])
+                trajectory = packet["trajectory_id"]
+                event("trajectory_result", trajectory_id=trajectory, status="accepted", reported_at=time.time())
+                for point in packet["waypoints"]:
+                    event("trajectory_progress", trajectory_id=trajectory, step_id=point["step_id"],
+                          executed_at=time.time())
+                final = packet["waypoints"][-1]
+                state.update(final)
+                state.update(homed=False, step_id=final["step_id"] + 1, observed_at=time.time())
+                observe()
+                self.assertEqual(len(self.sent), index + 1, "Advanced before correlated completion")
+                event("trajectory_result", trajectory_id=trajectory, status="completed",
+                      reported_at=time.time(), step_id=final["step_id"])
+            stopped.assert_called_once_with("policy_complete")
+            self.assertEqual(runner._packets_submitted, len(self.sent))
+            self.assertEqual(runner._run_metrics["confirmed_waypoints"], state["step_id"])
+
     def test_marker_route_checked_from_home_through_withdrawal_before_first_packet(self):
         station = "robot-ba8413962083809c"
         report = json.loads((FIXTURES / "roboharness-robohouse-calibration.json").read_bytes())
@@ -1255,7 +1316,7 @@ class ControlContract(unittest.TestCase):
         for case, expected in (("table", "grasp target"), ("center", "release"),
                                ("short withdrawal", "withdraw"), ("overhang", "overhang"),
                                ("clearance", "gripper could intersect"), ("crooked", "misaligned"),
-                               ("near edge", None)):
+                               ("near edge", None), ("runner", None), ("lease changed", "Session changed")):
             with self.subTest(case=case):
                 setup = reviewed_setup(station, report["calibration_id"], arm="left")
                 del setup["box_interior"]
@@ -1299,19 +1360,27 @@ class ControlContract(unittest.TestCase):
                       patch.object(DepthSnapshot, "age", return_value=.05),
                       patch("blupe_gap.policy.locate_green_marker", side_effect=[marker, marker, marker, lifted, placed]),
                       patch("blupe_gap.policy.measure_keyboard_surface", return_value=keyboard)):
-                    if expected:
+                    if case == "lease changed":
                         with self.assertRaisesRegex(NodeExecutionError, expected):
-                            self.dispatch(policy, state)
+                            self.run_marker_events(policy, state, lose_lease=True)
+                        self.assertEqual(len(self.sent), 1)
+                        self.assertEqual(events[-1]["stage"], "graph_failed")
+                    elif expected:
+                        with self.assertRaisesRegex(NodeExecutionError, expected):
+                            self.run_marker_events(policy, state)
                         self.assertEqual(self.sent, [])
                         np.testing.assert_allclose(policy._control.ik.data.qpos[:12], initial, atol=1e-9)
                     else:
-                        for _ in range(32):
-                            try:
-                                _, state = self.dispatch(policy, state)
-                            except PolicyComplete:
-                                break
+                        if case == "runner":
+                            self.run_marker_events(policy, state)
                         else:
-                            self.fail("Marker workflow did not terminate")
+                            for _ in range(32):
+                                try:
+                                    _, state = self.dispatch(policy, state)
+                                except PolicyComplete:
+                                    break
+                            else:
+                                self.fail("Marker workflow did not terminate")
                         self.assertEqual(policy.public_config()["graph_stage"], "graph_complete")
                         self.assertEqual(events[-1]["placement_step_id"], state["step_id"])
                         self.assertEqual(camera.read.call_count, 4)
