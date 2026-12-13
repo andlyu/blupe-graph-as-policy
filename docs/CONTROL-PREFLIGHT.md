@@ -1103,3 +1103,21 @@ The offline native RGB-D fixture measured the clear area and checked the
 derived placement angle. The graph sent zero packets for a missing or
 obstructed keyboard. The exact marker graph uses the resolved placement
 orientation on release and withdrawal and checks placement after release.
+
+### Public keyboard-camera release
+
+On December 13, 2026, the public playground promoted
+[`a4078541579aefd9514a4a76cab1c4d83234b568`](https://github.com/andlyu/blupe-graph-as-policy/commit/a4078541579aefd9514a4a76cab1c4d83234b568).
+Exact workflow SHA-256
+`3cf56e76a7e2fb234f0d33d389c596ab9e02ef7fb330cd6965b83a493e437080`.
+The network-isolated host suite passed all 61 checks in 58.967 s.
+Host test log SHA-256
+`d2a48dabfbb9a0fe5afacd9ed9d0fef81883a03a3bf7bf14379542ab3e44a072`.
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49140063884)
+passed on the same source revision. The authoring CLI validated a binding
+with synthetic reviewed arm parameters and the top-camera placement mode.
+
+The homepage, client script, and anonymous session returned HTTP 200 at
+17:25:47 UTC. The marker preview reports that the top camera can locate
+the pen and keyboard and requires the reviewed arm and grasp setup before
+Run. Public physical execution, timing and replay remain pending.
