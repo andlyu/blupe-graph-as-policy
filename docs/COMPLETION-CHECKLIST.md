@@ -516,6 +516,9 @@ before any completion claim.
   IDs, plus the offline authoring credential and version-receipt check.
   The [checkpoint access preflight](CONTROL-PREFLIGHT.md#reference-checkpoint-access)
   resolved SAM3 and Grounding DINO weight revisions.
+  The [reference startup check](CONTROL-PREFLIGHT.md#reference-worker-startup)
+  verifies worker ordering and the environment locks offline and records
+  current compute capacity on the station.
   Live graph generation and deployed perception services still need
   verification. Robo-house's GPU was measured at 6 GiB, and the reference
   quickstart documents approximately 10 GB.

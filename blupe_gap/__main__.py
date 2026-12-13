@@ -4,6 +4,7 @@ import argparse
 from contextlib import ExitStack
 import json
 from pathlib import Path
+import sys
 
 import uvicorn
 
@@ -48,7 +49,10 @@ def main():
                 if not app.replays.ready():
                     parser.error("Physical runs require FFmpeg for replay recording. Install FFmpeg or use --read-only.")
                 if args.reference_skills:
-                    app.reference_perception = resources.enter_context(open_reference_perception(args.reference_skills))
+                    perception = resources.enter_context(open_reference_perception(args.reference_skills))
+                    timings = perception.warm_image_tools()
+                    print("Reference image workers ready: " + json.dumps(timings), file=sys.stderr, flush=True)
+                    app.reference_perception = perception
         except (ValueError, OSError, RuntimeError) as exc:
             parser.error(str(exc))
         uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)

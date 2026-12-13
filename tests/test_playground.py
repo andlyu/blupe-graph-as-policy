@@ -1,6 +1,6 @@
 """Exercise the native playground routes without a robot or provider connection."""
 
-from contextlib import redirect_stderr
+from contextlib import contextmanager, redirect_stderr
 import hashlib
 import io
 import json
@@ -11,14 +11,18 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+from gap.skills import SkillsRegistry
+from gap_core.tools import ToolRegistry
+import numpy as np
 from remote_yam.submission_log import LoggedEvents
 
 from blupe_gap import APPROACH, PROVIDER
 from blupe_gap.__main__ import main, read_config
 from blupe_gap.playground import GaPPlayground
+from blupe_gap.reference_perception import ReferencePerception
 from blupe_gap.task_setup import task_setup_snapshot
 
-from test_control_contract import FIXTURES, reviewed_setup, tool, workflow
+from test_control_contract import FIXTURES, REFERENCE_SKILLS, reviewed_setup, tool, workflow
 
 
 ORIGIN = "https://gap.invalid"
@@ -249,11 +253,14 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.wire.assert_not_called()
 
     async def test_read_only_launcher_serves_without_ffmpeg_and_refuses_run(self):
-        args = ["blupe_gap", "--config", str(self.config_path), "--port", "8081", "--read-only"]
+        args = ["blupe_gap", "--config", str(self.config_path), "--port", "8081", "--read-only",
+                "--reference-skills", "/unused/reference-skills"]
         with (patch("sys.argv", args),
               patch("remote_yam.roboharness_replay.PublicCameraReplay.ready", return_value=False),
+              patch("blupe_gap.__main__.open_reference_perception") as workers,
               patch("blupe_gap.__main__.uvicorn.run") as serve):
             main()
+        workers.assert_not_called()
         serve.assert_called_once()
         self.app = serve.call_args.args[0]
         self.addCleanup(shutil.rmtree, self.app.root, True)
@@ -283,6 +290,69 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(make_app.call_args.kwargs["hardware_control"])
         self.assertIn("Physical runs require FFmpeg", errors.getvalue())
         serve.assert_not_called()
+        self.wire.assert_not_called()
+
+    def test_reference_image_workers_finish_before_admission_or_are_closed_on_failure(self):
+        skills = SkillsRegistry()
+        skills.discover(REFERENCE_SKILLS / "skills", only=["perceiving-objects"])
+        args = ["blupe_gap", "--config", str(self.config_path),
+                "--reference-skills", str(REFERENCE_SKILLS)]
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                events = []
+                errors = io.StringIO()
+
+                def detect(image, query):
+                    events.append("dino")
+                    self.assertEqual(image.dtype, np.uint8)
+                    self.assertEqual(image.shape, (120, 160, 3))
+                    self.assertEqual(query, "blue rectangle.")
+                    return {"detections": []}
+
+                def segment_box(image, box):
+                    events.append("sam_box")
+                    self.assertEqual(image[int(box["y1"]), int(box["x1"])].tolist(), [25, 100, 200])
+                    return {} if fail else {"masks": []}
+
+                def segment_text(image, query):
+                    events.append("sam_text")
+                    return {"masks": []}
+
+                tools = ToolRegistry()
+                for name, handler in (("grounding-dino.detect", detect), ("sam3.segment_box", segment_box),
+                                      ("sam3.segment_text", segment_text)):
+                    tools.register_callable(name, handler, summary="Synthetic startup fixture")
+                perception = ReferencePerception(skills, tools)
+
+                @contextmanager
+                def workers(_checkout):
+                    try:
+                        yield perception
+                    finally:
+                        events.append("close")
+
+                def serve(app, **_kwargs):
+                    self.assertIs(app.reference_perception, perception)
+                    events.append("serve")
+
+                with (patch("sys.argv", args),
+                      patch("blupe_gap.__main__.GaPPlayground", return_value=self.app),
+                      patch.object(self.app.replays, "ready", return_value=True),
+                      patch("blupe_gap.__main__.open_reference_perception", side_effect=workers),
+                      patch("blupe_gap.__main__.uvicorn.run", side_effect=serve), redirect_stderr(errors)):
+                    if fail:
+                        with self.assertRaises(SystemExit):
+                            main()
+                    else:
+                        main()
+                if fail:
+                    self.assertEqual(events, ["dino", "sam_box", "close"])
+                    self.assertIn("startup failed in sam3.segment_box", errors.getvalue())
+                else:
+                    self.assertEqual(events, ["dino", "sam_box", "sam_text", "serve", "close"])
+                    receipt = json.loads(errors.getvalue().removeprefix("Reference image workers ready: "))
+                    self.assertEqual(set(receipt), {"grounding-dino.detect", "sam3.segment_box", "sam3.segment_text"})
+                    self.assertTrue(all(seconds >= 0 for seconds in receipt.values()))
         self.wire.assert_not_called()
 
     async def test_anonymous_replay_history_and_range_read_for_registered_episode(self):

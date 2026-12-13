@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import subprocess
+from time import monotonic
 
 import numpy as np
 from gap.runtime.context import NodeContext
@@ -54,6 +55,30 @@ class ReferencePerception:
         # cloud or persist image-derived cache entries across visitors.
         self._recipe._CACHE_ENABLED = False
         self._recipe._static_container_anchor = lambda _object_name, result: result
+
+    def warm_image_tools(self) -> dict[str, float]:
+        """Exercise the local image workers before the playground admits runs."""
+        image = np.full((120, 160, 3), 32, dtype=np.uint8)
+        image[35:85, 45:115] = (25, 100, 200)
+        box = {"x1": 45., "y1": 35., "x2": 115., "y2": 85.}
+        ctx = NodeContext(self._tools, node_id="blupe_reference_startup")
+        timings = {}
+        for name, inputs, result_field in (
+            ("grounding-dino.detect", {"query": "blue rectangle."}, "detections"),
+            ("sam3.segment_box", {"box": box}, "masks"),
+            ("sam3.segment_text", {"query": "blue rectangle"}, "masks"),
+        ):
+            started = monotonic()
+            try:
+                result = ctx.tool(name, image=image, **inputs)
+                if not isinstance(result, dict) or not isinstance(result.get(result_field), list):
+                    raise ValueError(f"Missing {result_field} list")
+            except Exception as exc:
+                raise ReferencePerceptionUnavailable(
+                    f"Reference perception startup failed in {name}. Review the worker log."
+                ) from exc
+            timings[name] = monotonic() - started
+        return timings
 
     def locate(self, camera: CameraFrame, object_name: str) -> OrientedBoundingBox:
         if (not isinstance(object_name, str) or not 1 <= len(object_name.strip()) <= 160
@@ -107,8 +132,9 @@ def open_reference_perception(checkout: Path):
     manager = ToolBundleManager(skills, tools)
     try:
         manager.boot_all(PERCEPTION_BUNDLES)
-        required = {"grounding-dino.detect", "vlm.query", "sam3.segment_box", "sam3.segment_text",
-                    "geometry.mask_to_world_points", "geometry.filter_and_compute_obb"}
+        required = {"grounding-dino.detect", "vlm.query", "vlm.query_yes_no",
+                    "sam3.segment_box", "sam3.segment_text", "geometry.mask_to_world_points",
+                    "geometry.filter_and_compute_obb"}
         missing = sorted(name for name in required if name not in tools)
         if missing:
             raise ReferencePerceptionUnavailable("Reference tool catalog is missing " + ", ".join(missing))

@@ -105,7 +105,17 @@ bash tools/serve.sh --config /path/to/operator-config.json --port 8080 --read-on
 
 With `--read-only`, the page disables Run and the server rejects direct Run requests. Existing replay browsing remains available. Omit the flag when the deployment is ready to admit physical runs.
 
-For reference perception, use `--reference-skills /path/to/open-robot-skills` on the command-enabled GPU runner. Use the full clean checkout at the pin above, with the upstream Grounding DINO, VLM, SAM3 and geometry tool environments installed. Set `GAP_VLM_PROVIDER=vertex`, `GAP_VLM_MODEL=gemini-3.1-pro-preview` and `GAP_VLM_PROJECT_ID` for the supported project. Keep provider credentials in the runner environment. The per-tool model processes use the upstream serving protocol and receive no robot session or actuator interface.
+For reference perception, use `--reference-skills /path/to/open-robot-skills` on the command-enabled GPU runner. The upstream bundle lockfiles resolve `graph-as-policy-core` from a sibling checkout named `graph-as-policy`. Put both full clean checkouts at the pins above in the same parent directory. From that parent, prepare the four upstream environments with the included locks.
+
+```sh
+for bundle in grounding-dino sam3 vlm geometry; do
+  uv sync --locked --project "open-robot-skills/tools/$bundle" || exit
+done
+```
+
+Set `GAP_VLM_PROVIDER=vertex`, `GAP_VLM_MODEL=gemini-3.1-pro-preview`, `GAP_VLM_REGION=global`, and `GAP_VLM_PROJECT_ID` for the supported project. Keep provider credentials in the runner environment. Use `UV_LOCKED=1` when launching so the workers also honor the prepared locks.
+
+At command-enabled startup, the launcher passes a generated image to Grounding DINO and both SAM3 image paths and logs their durations before opening its HTTP listener. A failed worker keeps that launch from admitting runs. This startup check uses no camera or Vertex request. Verify deployment credentials for the separately hosted VLM before a physical run. The model processes use the upstream serving protocol and receive no robot session or actuator interface.
 
 The reference tool uses the upstream `perceiving-objects` recipe with a single rectified overhead frame. It uses factory-aligned pinhole intrinsics and the calibrated camera-to-arm-base transform. For this shared runner it disables the upstream disk cache and process-wide static-container anchor so observations stay scoped to the current run. The operator-supplied graph can call the named tool through GaP's ordinary typed tool nodes.
 

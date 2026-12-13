@@ -542,3 +542,25 @@ at the origin and did not download files or run inference.
 The deployment must still record the revisions actually loaded by the
 tool bundles, confirm command-enabled Vertex authentication, and measure
 perception startup and inference on the selected compute host.
+
+### Reference worker startup
+
+On December 13, 2026, `uv lock --check --offline` passed for Grounding DINO,
+SAM3, VLM and geometry using full exports of the exact upstream checkouts
+in the sibling layout expected by the four bundles. The locked bundle
+checks used CPython 3.11.15. The adapter's full 41-test offline suite passed
+under Python 3.12 in 9.856 s. The command took 10.67 s.
+
+The startup regression ran GaP's tool dispatch with synthetic workers. It
+checked that the command-enabled launcher waits for the Grounding DINO and
+both SAM3 image calls, logs their times, and closes the workers without
+opening its listener when a check fails. It also verified that the read-only
+launcher skips worker startup. These tests made no cloud model calls or
+hardware requests. Actual model loading and timing still need a host check.
+
+A separate read-only inventory of Robo-house reported a GeForce RTX 2060
+with 6,144 MiB of VRAM and 5,487 MiB free, 4,308,560 kB of available host
+memory, and 5,236 MiB of available space on the temporary filesystem. The
+two primary weights total about 4,180 MiB, leaving about 1 GiB for worker
+environments and temporary installation files on that filesystem. The
+station inventory was read-only.
