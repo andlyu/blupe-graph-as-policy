@@ -811,3 +811,30 @@ BluPe decoder and exercised both passing points, an out-of-tolerance placement
 point, stale depth and a calibration mismatch. All 49 offline tests passed
 in 11.577 s, with 12.89 s command wall time. The physical references and
 task-point result remain pending.
+
+## Playground host to RunPod A40 rehearsal
+
+On December 13, 2026, the existing playground host started exact source
+[`1fab1dfae9cbb4f84469f77f693e50bf40e5ec35`](https://github.com/andlyu/blupe-graph-as-policy/commit/1fab1dfae9cbb4f84469f77f693e50bf40e5ec35)
+through `tools/serve.sh` in an isolated temporary service. The pilot
+connected by OpenSSH to a Secure Cloud A40 with an ephemeral pinned host
+key and a restricted worker account. The production site remained on its
+existing read-only service.
+
+The Ubuntu host's full offline gate passed all 47 tests in 34.280 s.
+Grounding DINO, SAM3 and geometry passed the locked-environment checks
+under the restricted SSH account, and the model checkpoints passed hash
+verification. Preparing the same lock caches for the restricted account
+resolved the initial worker readiness failure. The generated-image warmup
+measured 8.846 s for DINO, 32.099 s for the first SAM3 box call and 0.805 s
+for SAM3 text. The private listener returned HTTP 200 at
+`127.0.0.1:18512` after 109.356 s including the release gate. Its session
+reported both verified checkpoint revisions. The temporary service exited
+successfully with peak memory 448 MiB.
+
+The pilot used a fixture station and `https://queue.invalid`. It used no
+Robo-house images, motion or Vertex requests. The host's temporary
+files and pilot SSH identity were removed. RunPod confirmed the A40's
+termination at 13:28:41 UTC. At the quoted `$0.59/hour`, the allocation
+from about 13:15:57 to 13:28:41 UTC cost about `$0.13` in estimated
+compute. The provider billing record was pending at teardown.
