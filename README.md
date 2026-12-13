@@ -32,12 +32,15 @@ To export from local Git objects without fetching, set `GAP_SOURCE_CHECKOUT`, `B
 | `yam.capture_overhead_rgbd` | Reads the fixed overhead camera's calibrated, aligned RGB and optical depth pair. Returns an opaque frame ID, source timestamp in Unix seconds, calibration ID, and image dimensions in pixels. |
 | `yam.project_overhead_pixel` | Requires the current `frame_id`, integer pixel coordinates `u`, `v` measured from the upper left, and `arm` (`left` or `right`). Returns a measured surface point in the selected arm's base frame in metres, along with optical depth and patch quality. |
 | `yam.locate_overhead_object` | With the reference stack enabled, takes the current `frame_id`, `arm` and a named `object_name`. Returns an oriented 3D box in the selected arm's base frame, with metre-valued center and half-extents, a scalar-first quaternion and the capture timestamp. |
+| `yam.plan_pose_step` | Takes `arm`, an absolute `target_position_m` as `{x, y, z}` in that arm's base frame, an optional three-component `offset_m`, and an optional `target_orientation` as a scalar-first unit quaternion. Returns a bounded translation and rotation vector from fresh settled feedback, the current position and angular errors, and `at_target` within 2 mm and 0.01 rad. |
 | `yam.adjust_pose` | Requires `arm` (`left` or `right`), a 3-vector `delta_m` with norm no greater than 0.10 m, and a 3-vector `rotation_vector_rad` with norm no greater than 0.5 rad. The trajectory also has to satisfy the registered workspace, IK, joint pacing and predictive-contact checks. |
 | `yam.set_gripper` | Requires `arm` and `fraction` in [0, 1], with 0 closed and 1 open. Preserves all joints and the other gripper. |
 
 Motion tools return the measured state after correlated settled completion. BluPe sends degree-valued joints with contiguous step IDs at 10 Hz. The adapter has no direct session capability. BluPe owns queue, lease, Home, hardware validation, Stop, and normal release. Motion failure aborts the graph. Trace files record graph execution and measured tool results.
 
 Workflows with an independent source of calibrated target coordinates can omit the camera tools. When a workflow uses overhead projection, the pair must be newer than matched Home or motion feedback and less than two seconds old at use. The runner checks the active lease and command cursor around acquisition. A new capture or motion invalidates the previous handle. GaP traces contain the handle and measurements. The paired RGB and depth stay in runner memory for a configured perception adapter. Surface measurements still require a grasp or placement plan and physical calibration verification.
+
+A tool-only graph can reference a perceived box's center as an input to `yam.plan_pose_step`. Supply the task's TCP offset and tool orientation for each approach, grasp, or placement stage. Feed each planned delta directly into `yam.adjust_pose` if needed, then plan again from measured completion before commanding another step. The planner computes a local pose step. The native motion tool validates and builds the packet.
 
 ## Run the standalone playground
 

@@ -10,8 +10,11 @@ from typing import TypedDict
 from urllib.error import HTTPError
 from uuid import uuid4
 
+import numpy as np
+from scipy.spatial.transform import Rotation
+
 from gap_core.tools import ToolRegistry
-from gap_core.types import OrientedBoundingBox
+from gap_core.types import OrientedBoundingBox, Quaternion, Vec3
 from remote_yam.api_depth import ApiDepth, depth_robot_stopped, require_depth_age
 from remote_yam.api_depth_set import ApiDepthSet
 from remote_yam.cameras import CameraUnavailable
@@ -19,7 +22,7 @@ from remote_yam.controller_workspace import workspace_for_robot
 from remote_yam.mujoco_ik import ROBOT_SHA256
 from remote_yam.program_packet_bridge import ProgramPacketBridge
 from remote_yam.providers import PolicyComplete
-from remote_yam.roboharness_control import InputRejected, RoboHarnessControl
+from remote_yam.roboharness_control import ARMS, InputRejected, RoboHarnessControl, fields, vector
 from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
@@ -58,6 +61,14 @@ class LocatedObject(TypedDict):
     obb: OrientedBoundingBox
     captured_at: float
     arm: str
+
+
+class PoseStep(TypedDict):
+    delta_m: list[float]
+    rotation_vector_rad: list[float]
+    position_error_m: float
+    orientation_error_rad: float
+    at_target: bool
 
 
 class RunEnded(RuntimeError):
@@ -123,6 +134,7 @@ class GraphAsPolicy(ProgramPacketBridge):
         self.registry = ToolRegistry()
         tools = (
             (self.read_state, "Read fresh settled dual-arm YAM state in calibrated arm frames."),
+            (self.plan_pose_step, "Compute a bounded adjustment towards a target in one YAM arm base."),
             (self.adjust_pose, "Adjust one YAM tool by at most 0.10 m and 0.5 rad."),
             (self.set_gripper, "Set one normalized YAM gripper fraction from 0 to 1."),
         )
@@ -213,6 +225,46 @@ class GraphAsPolicy(ProgramPacketBridge):
 
     def read_state(self) -> YAMState:
         return self._state(self._fresh_state())
+
+    def plan_pose_step(self, arm: str, target_position_m: Vec3, offset_m: list[float] | None = None,
+                       target_orientation: Quaternion | None = None) -> PoseStep:
+        if arm not in ARMS:
+            raise InputRejected("Choose left or right arm; no motion sent")
+        fields(target_position_m, "xyz")
+        target = vector([target_position_m[axis] for axis in "xyz"], 3, "target_position_m")
+        if offset_m is not None:
+            with np.errstate(over="ignore"):
+                target += vector(offset_m, 3, "offset_m")
+        lower, upper = self._control.bounds[ARMS.index(arm)]
+        if not np.all(np.isfinite(target)) or np.any(target < lower) or np.any(target > upper):
+            raise InputRejected("Requested end-effector target is outside the existing YAM workspace; no motion sent")
+
+        observation = self._fresh_state()
+        if not depth_robot_stopped(observation):
+            raise RuntimeError("Pose planning requires settled hardware")
+        current = self._state(observation)[arm]
+        delta = target - current["position_m"]
+        rotation = np.zeros(3)
+        if target_orientation is not None:
+            fields(target_orientation, "wxyz")
+            quat = vector([target_orientation[axis] for axis in "xyzw"], 4, "target_orientation")
+            if not np.isclose(float(np.hypot.reduce(quat)), 1, rtol=0, atol=1e-5):
+                raise InputRejected("Expected a unit quaternion for target_orientation; no motion sent")
+            goal = Rotation.from_quat(quat).as_matrix()
+            rotation = Rotation.from_matrix(goal @ np.array(current["rotation_matrix"]).T).as_rotvec()
+
+        distance = float(np.linalg.norm(delta))
+        angle = float(np.linalg.norm(rotation))
+        # Leave rounding room at the exact limits of the native packet builder.
+        if distance >= .10:
+            delta *= (.10 - 1e-12) / distance
+        if angle >= .50:
+            rotation *= (.50 - 1e-12) / angle
+        return {
+            "delta_m": delta.tolist(), "rotation_vector_rad": rotation.tolist(),
+            "position_error_m": distance, "orientation_error_rad": angle,
+            "at_target": distance <= .002 and angle <= .01,
+        }
 
     def _require_stationary(self):
         if not depth_robot_stopped(self._fresh_state()):

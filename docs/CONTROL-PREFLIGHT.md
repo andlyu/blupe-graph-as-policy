@@ -330,3 +330,24 @@ three presented frames in the 1920 × 1080 Observer tile from a 2560 × 1080
 stream. The command finished in 3.21 s. Playback was muted and Run was
 disabled. The check saved no video. Physical task and replay verification are
 pending.
+
+## Pose planning from calibrated targets
+
+`yam.plan_pose_step` reads the settled arm pose through the native runner,
+checks the absolute target against that arm's registered workspace, and
+returns the next relative translation and rotation. GaP passes those values
+to `yam.adjust_pose` through ordinary typed output references. The runner
+still builds and validates the actuator packet through its existing path.
+
+The Robo-house offline graph used synthetic overhead RGB-D and a fixture
+object pose. It routed the perceived box center and quaternion through pose
+planning into one native packet, then checked the measured endpoint in a
+second planning step. The position and orientation residuals were within
+2 mm and 0.01 rad. The fixture also checked clipping on both step limits and
+zero sends for a target outside the workspace or a non-unit quaternion.
+
+On December 13, 2026, the complete offline suite passed all 33 tests under
+Python 3.12 with the declared runtime dependencies and the pinned source
+exports. The test process took 27.810 s and the command took 29.52 s.
+The transport was an in-process fixture. Live perception, grasp planning
+for the station, and physical execution still require verification.

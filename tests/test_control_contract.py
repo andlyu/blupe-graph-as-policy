@@ -601,6 +601,81 @@ class ControlContract(unittest.TestCase):
                         self.assertTrue(any(item.get("dispatched") is False for item in interactions))
         self.assertEqual(self.sent, [])
 
+    def test_geometry_target_can_drive_a_bounded_cartesian_packet_from_a_tool_node(self):
+        station = "robot-ba8413962083809c"
+        arm = "right"
+        camera = ApiDepth("https://offline.invalid", robot_id=station)
+        reference = Mock(spec=ReferencePerception)
+        calibration = self.policy(station, workflow({"read": tool("read_state")}))
+        initial = feedback(station)
+        current = calibration._control.pose_summary(initial)[arm]
+        lower, upper = calibration._control.bounds[1]
+        far = np.where(abs(lower - current["position_m"]) > abs(upper - current["position_m"]), lower, upper)
+        center = np.add(current["position_m"], [.004, -.003, .006])
+        offset = [0., 0., .006]
+        orientation = Rotation.from_matrix(current["rotation_matrix"])
+        target_rotation = Rotation.from_rotvec([.015, .005, -.01]) * orientation
+        far_rotation = Rotation.from_rotvec([0., 1., 0.]) * orientation
+        quaternion = dict(zip("xyzw", target_rotation.as_quat().tolist()))
+        reference.locate.return_value = {
+            "center": dict(zip("xyz", center.tolist())),
+            "extent": {"x": .015, "y": .02, "z": .015},
+            "orientation": quaternion,
+        }
+        plan = dict(
+            arm={"$ref": "locate.arm"}, target_position_m={"$ref": "locate.obb.center"},
+            offset_m=offset, target_orientation={"$ref": "locate.obb.orientation"},
+        )
+        graph = workflow({
+            "far": tool("plan_pose_step", arm=arm, target_position_m=dict(zip("xyz", far.tolist())),
+                        target_orientation=dict(zip("xyzw", far_rotation.as_quat().tolist()))),
+            "capture": tool("capture_overhead_rgbd"),
+            "locate": tool("locate_overhead_object", arm=arm, object_name="block",
+                           frame_id={"$ref": "capture.frame_id"}),
+            "plan": tool("plan_pose_step", **plan),
+            "move": tool("adjust_pose", arm={"$ref": "locate.arm"}, delta_m={"$ref": "plan.delta_m"},
+                         rotation_vector_rad={"$ref": "plan.rotation_vector_rad"}),
+            "confirm": tool("plan_pose_step", **plan),
+        })
+        policy = self.policy(station, graph, overhead=camera, reference_perception=reference)
+        initial["observed_at"] = time.time() - .10
+        captured_at = initial["observed_at"] + .05
+        bundle = overhead_bundle(policy._overhead_calibration, captured_at)
+        with (patch.object(camera, "read", return_value=bundle),
+              patch.object(DepthSnapshot, "age", return_value=.05)):
+            packet, final = self.dispatch(policy, initial)
+            self.complete(policy, final)
+        self.assertEqual(len(self.sent), 1)
+        self.assertTrue(all(row["left_joints_deg"] == initial["left_joints_deg"] for row in packet))
+        trace = policy._recordings / "gap-trace/node_data"
+        far_step = json.loads((trace / "far/output.json").read_text())
+        self.assertAlmostEqual(np.linalg.norm(far_step["delta_m"]), .10)
+        self.assertAlmostEqual(np.linalg.norm(far_step["rotation_vector_rad"]), .50)
+        self.assertFalse(far_step["at_target"])
+        confirmed = json.loads((trace / "confirm/output.json").read_text())
+        self.assertTrue(confirmed["at_target"])
+        endpoint = policy._control.pose_summary(final)[arm]
+        self.assertLessEqual(np.linalg.norm(np.subtract(endpoint["position_m"], center + offset)), .002)
+        error = Rotation.from_matrix(endpoint["rotation_matrix"]) * target_rotation.inv()
+        self.assertLessEqual(error.magnitude(), .01)
+
+    def test_pose_planning_rejects_an_outside_target_or_nonunit_quaternion(self):
+        station = "robot-ba8413962083809c"
+        arm = "right"
+        cases = (
+            ({"x": .30, "y": 0., "z": 4.}, None, "outside the existing YAM workspace"),
+            ({"x": .30, "y": 0., "z": .20}, {"w": 0., "x": 0., "y": 0., "z": 0.}, "unit quaternion"),
+        )
+        for position, orientation, message in cases:
+            with self.subTest(position=position, orientation=orientation):
+                inputs = {"arm": arm, "target_position_m": position}
+                if orientation is not None:
+                    inputs["target_orientation"] = orientation
+                policy = self.policy(station, workflow({"plan": tool("plan_pose_step", **inputs)}))
+                with self.assertRaisesRegex(NodeExecutionError, message):
+                    self.dispatch(policy, feedback(station))
+        self.assertEqual(self.sent, [])
+
     def test_requires_fresh_admitted_matched_home_and_calibration(self):
         for station in STATIONS:
             graph = workflow({"close": tool("set_gripper", arm="left", fraction=0)})

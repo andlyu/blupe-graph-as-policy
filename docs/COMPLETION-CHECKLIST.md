@@ -516,6 +516,8 @@ before any completion claim.
   command/result and endpoint/interior/invalid-input/zero-dispatch coverage):
   See the [offline control coverage](CONTROL-PREFLIGHT.md) and the
   [passing production-host preflight](CONTROL-PREFLIGHT.md#bounded-deployment-host-preflight).
+  The [pose planning fixture](CONTROL-PREFLIGHT.md#pose-planning-from-calibrated-targets)
+  links a calibrated target to a bounded native packet through real GaP nodes.
 - Failure regressions (sanitized packet/starting state, dispatch classification,
   red-to-green proof, unchanged safety checks and deployed repair revision):
   The timeout regression in [offline preflight](CONTROL-PREFLIGHT.md) exercises
