@@ -70,7 +70,7 @@ The default path uses GaP's Vertex completion client with Application Default Cr
 
 ### Supply reviewed pick-and-place measurements
 
-Pass `--task-setup /path/to/task-setup.json` to the authoring `catalog`, `generate` and `validate` commands when the graph uses the measured pick-and-place setup. Set `task_setup_path` in the playground configuration to the same file. Generation supplies typed references to the authoring model and keeps the values in the runner. The hash of the setup travels with the candidate. The runner checks the hash and station calibration before queue entry and records a copy in the run artifact. Motion is restricted to the arm specified in the setup.
+Pass `--task-setup /path/to/task-setup.json` to the authoring `catalog`, `generate` and `validate` commands when the graph uses the measured pick-and-place setup. Set `task_setup_path` in the playground configuration to the same file. Generation supplies typed references to the authoring model and keeps the values in the runner. The hash of the setup travels with the candidate. The runner checks the hash and station calibration before queue entry and records a copy in the run artifact. Motion is restricted to the arm specified in the setup. Successful completion also requires a verified placement at the final settled command cursor using the reviewed object, box, and tolerances.
 
 Use these fields in one JSON object. Measure geometry in the selected arm's calibrated base frame.
 

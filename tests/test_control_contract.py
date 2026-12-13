@@ -364,7 +364,8 @@ class ControlContract(unittest.TestCase):
                              reference_perception=Mock(spec=ReferencePerception))
         self.assertEqual(tool_catalog(yam_tools(overhead=True, reference=True, task_setup=True)),
                          tool_catalog(policy.registry))
-        self.complete(policy, feedback(station))
+        with self.assertRaisesRegex(PipelineError, "requires a verified placement at the final command cursor"):
+            self.dispatch(policy, feedback(station))
         self.assertEqual(self.sent, [])
 
     def test_upstream_call_guard_fails_run_instead_of_reporting_completion(self):
@@ -849,11 +850,16 @@ class ControlContract(unittest.TestCase):
         def translate(delta):
             return tool("adjust_pose", arm=reviewed("arm"), delta_m=delta, rotation_vector_rad=[0., 0., 0.])
 
-        for case, n_packets in (("success", 5), ("empty grasp", 2), ("outside interior", 5), ("stale", 6)):
+        cases = {
+            "success": 5, "empty grasp": 2, "outside interior": 5, "stale": 6,
+            "false success": 5, "motion after placement": 6, "relaxed placement": 5,
+            "wrong object": 2,
+        }
+        for case, n_packets in cases.items():
             with self.subTest(case=case):
                 mock_stack = Mock(spec=ReferencePerception)
                 lifted_center = start_center if case == "empty grasp" else start_center + [0., 0., .04]
-                post_center = outside_center if case == "outside interior" else box_center
+                post_center = outside_center if case in ("outside interior", "false success") else box_center
                 mock_stack.locate.side_effect = [box(start_center), box(lifted_center), box(post_center)]
                 camera = ApiDepth("https://offline.invalid", robot_id=station)
                 graph = workflow({
@@ -894,8 +900,22 @@ class ControlContract(unittest.TestCase):
                     "placement_evidence": {"router_field": "route", "mapping": {"verified": "done",
                                                                               "not_verified": "abort"}},
                 }
+                placement_routes = graph["conditional_edges"]["placement_evidence"]["mapping"]
+                if case == "false success":
+                    placement_routes["not_verified"] = "done"
+                elif case == "motion after placement":
+                    graph["nodes"]["last_move"] = translate([.005, 0., 0.])
+                    graph["edges"].append(["last_move", "done"])
+                    placement_routes["verified"] = "last_move"
+                elif case == "relaxed placement":
+                    graph["nodes"]["placement_evidence"]["inputs"]["minimum_margin_m"] = 0.
+                elif case == "wrong object":
+                    for node in ("before", "lifted"):
+                        graph["nodes"][node]["inputs"]["object_name"] = "different block"
                 policy = self.policy(station, graph, overhead=camera, reference_perception=mock_stack,
                                      task_setup=setup)
+                interactions = Mock()
+                policy.interaction_sink = interactions
                 self.assertEqual(policy.public_config()["task_setup_sha256"], setup_sha256)
                 self.assertEqual((policy._recordings / "input/task-setup.json").read_bytes(), setup_artifact)
 
@@ -914,19 +934,32 @@ class ControlContract(unittest.TestCase):
                     elif case == "stale":
                         with self.assertRaisesRegex(NodeExecutionError, "current post-motion detection"):
                             self.dispatch(policy, state)
+                    elif case in ("false success", "motion after placement"):
+                        with self.assertRaisesRegex(PipelineError, "requires a verified placement at the final command cursor"):
+                            self.dispatch(policy, state)
+                    elif case in ("relaxed placement", "wrong object"):
+                        with self.assertRaisesRegex(NodeExecutionError, "use the reviewed task"):
+                            self.dispatch(policy, state)
                     else:
                         with self.assertRaises(PipelineError):
                             self.dispatch(policy, state)
                 self.assertEqual(len(self.sent), n_packets)
+                completion = [event.kwargs for event in interactions.call_args_list
+                              if event.kwargs.get("stage") == "graph_complete"]
+                if case == "success":
+                    self.assertEqual(completion, [{"stage": "graph_complete", "placement_step_id": state["step_id"]}])
+                else:
+                    self.assertEqual(completion, [])
                 path = policy._recordings / "gap-trace/node_data"
                 plan = json.loads((path / "grasp_plan/output.json").read_text())
                 self.assertAlmostEqual(plan["position_error_m"], 0.)
-                grasp = json.loads((path / "grasp_evidence/output.json").read_text())
-                self.assertEqual(grasp["verified"], case != "empty grasp")
-                if case in ("success", "outside interior"):
+                if case != "wrong object":
+                    grasp = json.loads((path / "grasp_evidence/output.json").read_text())
+                    self.assertEqual(grasp["verified"], case != "empty grasp")
+                if case in ("success", "outside interior", "false success", "motion after placement"):
                     placed = json.loads((path / "placement_evidence/output.json").read_text())
-                    self.assertEqual(placed["verified"], case == "success")
-                    if case == "outside interior":
+                    self.assertEqual(placed["verified"], case in ("success", "motion after placement"))
+                    if case in ("outside interior", "false success"):
                         self.assertLess(placed["interior_margin_m"], 0)
 
     def test_reviewed_setup_rejects_motion_on_the_other_arm(self):

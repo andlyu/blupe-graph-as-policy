@@ -15,6 +15,7 @@ from uuid import uuid4
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from gap_core.errors import PipelineError
 from gap_core.tools import ToolRegistry
 from gap_core.tools.schema import extract_schema
 from gap_core.types import OrientedBoundingBox, Quaternion, Vec3
@@ -171,6 +172,7 @@ class GraphAsPolicy(ProgramPacketBridge):
         self._overhead_frame = None
         self._located: dict[str, ObjectObservation] = {}
         self._verified_grasps: dict[str, str] = {}
+        self._placement_verified_step: int | None = None
         self._stage = "waiting_for_home"
         self._control = station_control(robot_id, calibration_report, calibration_id)
         self._calibration_id = calibration_id
@@ -416,6 +418,15 @@ class GraphAsPolicy(ProgramPacketBridge):
         maximum_error = number(maximum_tracking_error_m, "maximum_tracking_error_m", 0)
         maximum_distance = number(maximum_hand_distance_m, "maximum_hand_distance_m", np.finfo(float).tiny)
         closed_limit = number(maximum_closed_fraction, "maximum_closed_fraction", 0, 1)
+        setup = self._task_setup
+        if setup is not None and (
+            lifted.arm != setup["arm"] or lifted.object_name != setup["object_name"]
+            or minimum_lift != setup["minimum_lift_m"]
+            or maximum_error != setup["maximum_tracking_error_m"]
+            or maximum_distance != setup["maximum_grasp_hand_distance_m"]
+            or closed_limit != setup["maximum_closed_fraction"]
+        ):
+            raise InputRejected("Grasp evidence must use the reviewed task object, arm and tolerances")
         center = _xyz(lifted.obb["center"], "lifted object center")
         object_motion = center - _xyz(before.obb["center"], "original object center")
         hand = np.asarray(lifted.pose["position_m"])
@@ -439,6 +450,7 @@ class GraphAsPolicy(ProgramPacketBridge):
     def verify_placement(self, grasp_detection_id: str, released_detection_id: str,
                          box_interior: OrientedBoundingBox, minimum_margin_m: float,
                          minimum_open_fraction: float, minimum_hand_distance_m: float) -> PlacementEvidence:
+        self._placement_verified_step = None
         grasp, released = self._evidence_pair(grasp_detection_id, released_detection_id)
         if self._verified_grasps.get(grasp.arm) != grasp_detection_id:
             raise InputRejected("Placement evidence needs a verified grasp from this run")
@@ -446,6 +458,13 @@ class GraphAsPolicy(ProgramPacketBridge):
         open_required = number(minimum_open_fraction, "minimum_open_fraction", 0, 1)
         distance_required = number(minimum_hand_distance_m, "minimum_hand_distance_m", np.finfo(float).tiny)
         fields(box_interior, ("center", "extent", "orientation"))
+        setup = self._task_setup
+        if setup is not None and (
+            box_interior != setup["box_interior"] or margin_required != setup["minimum_margin_m"]
+            or open_required != setup["minimum_open_fraction"]
+            or distance_required != setup["minimum_placement_hand_distance_m"]
+        ):
+            raise InputRejected("Placement evidence must use the reviewed task box and tolerances")
         half_size = _xyz(box_interior["extent"], "box interior half-extents")
         if np.any(half_size <= 0):
             raise InputRejected("Box interior needs three positive half-extents")
@@ -460,6 +479,8 @@ class GraphAsPolicy(ProgramPacketBridge):
         gripper = released.pose["gripper"]
         verified = (gripper > grasp.pose["gripper"] and gripper >= open_required
                     and margin >= margin_required and hand_distance >= distance_required)
+        if verified:
+            self._placement_verified_step = released.step_id
         return {
             "route": "verified" if verified else "not_verified", "verified": verified,
             "interior_margin_m": margin, "hand_distance_m": hand_distance, "gripper_fraction": gripper,
@@ -484,6 +505,7 @@ class GraphAsPolicy(ProgramPacketBridge):
             self._report("local_validation", str(exc), dispatched=False)
             raise
         self._overhead_frame = None
+        self._placement_verified_step = None
         self._report("waiting_for_motion", "Packet validated. Waiting for measured motion completion.")
         measured = self._execute(packet)
         self._observation = measured
@@ -497,7 +519,15 @@ class GraphAsPolicy(ProgramPacketBridge):
                          workflow_sha256=self._workflow_sha256)
             execute_workflow(self._workflow, self.registry, self._recordings / "gap-trace")
             self._check_cancelled()
-            self._report("graph_complete", "Graph execution reached its success node.")
+            if self._task_setup is None:
+                self._report("graph_complete", "Graph execution reached its success node.")
+            else:
+                verified_step = self._placement_verified_step
+                if verified_step is None or self._require_stationary()["step_id"] != verified_step:
+                    raise PipelineError("The reviewed task requires a verified placement at the final command cursor.")
+                self._check_cancelled()
+                self._report("graph_complete", "Graph execution completed with verified placement.",
+                             placement_step_id=verified_step)
         except Exception as exc:
             self._worker_error = exc
             if not self._stop.is_set() and not self.cancelled():
@@ -506,6 +536,7 @@ class GraphAsPolicy(ProgramPacketBridge):
             self._overhead_frame = None
             self._located.clear()
             self._verified_grasps.clear()
+            self._placement_verified_step = None
             try:
                 if self._overhead is not None:
                     self._overhead.connection.close()

@@ -457,6 +457,23 @@ boundary failed placement, and a movement invalidated the preceding
 detection. All 35 offline tests passed in 9.459 s under Python 3.12.
 The physical run still needs measured station geometry and task replay.
 
+### Final placement requirement
+
+The reviewed pick-and-place task now requires a measured placement at the final
+settled command cursor. The grasp tool checks the reviewed object, arm and
+tolerances. The placement tool checks the reviewed box and tolerances. The
+runner records the successful placement cursor in the completion event.
+Subsequent motion requires a new placement check.
+
+On December 13, 2026, the pinned offline Robo-house fixture reproduced four
+false acceptance paths on the previous adapter. It accepted a graph that routed
+a failed placement to success, accepted motion after the only successful
+placement check, accepted a looser box margin, and advanced past the grasp
+check for a different object. The same fixture on the updated adapter accepted
+the measured success case and rejected each invalid outcome. The tests used
+synthetic RGB-D, synthetic object boxes and the real bounded packet path with
+in-process transport.
+
 ### Reviewed task setup
 
 On December 13, 2026, the pinned offline suite passed 40 tests in 9.708 s

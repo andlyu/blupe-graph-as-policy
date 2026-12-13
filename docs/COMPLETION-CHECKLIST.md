@@ -550,6 +550,8 @@ before any completion claim.
   current requirements reopened by later failures or changed control code):
   The [offline grasp and placement fixture](CONTROL-PREFLIGHT.md#observed-grasp-and-placement)
   verifies measured outcome routing with synthetic observations.
+  The [final placement requirement](CONTROL-PREFLIGHT.md#final-placement-requirement)
+  covers false completion routes, altered tolerances and motion after evidence.
   Representative physical task acceptance remains pending.
 - Actual approach name / website label evidence:
 - Model-as-approach evidence (executed approach, website Model value, stored run

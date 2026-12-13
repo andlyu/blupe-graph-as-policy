@@ -80,6 +80,8 @@ tools. maximum_grasp_hand_distance_m maps to maximum_hand_distance_m in
 verify_grasp. minimum_placement_hand_distance_m maps to minimum_hand_distance_m
 in verify_placement. Pass needed values across subgraphs as typed outputs and
 inputs. Use tool output references for these measurements and tolerances.
+A successful workflow ends with verified placement at its last motion cursor.
+If the workflow moves again, it needs a new verified placement check after that motion.
 """
 
 SUBGRAPH = """Implement the requested contract as a GaP v3 SubgraphDef JSON
