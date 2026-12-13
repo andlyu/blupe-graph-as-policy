@@ -521,6 +521,9 @@ before any completion claim.
   [passing current production-host preflight](CONTROL-PREFLIGHT.md#current-read-only-release).
   The [pose planning fixture](CONTROL-PREFLIGHT.md#pose-planning-from-calibrated-targets)
   links a calibrated target to a bounded native packet through real GaP nodes.
+  The [Robo-house gateway preflight](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
+  verified the current calibration binding and exercised the installed
+  trajectory admission and guard offline with actuator dispatch stubbed.
 - Failure regressions (sanitized packet/starting state, dispatch classification,
   red-to-green proof, unchanged safety checks and deployed repair revision):
   The timeout regression in [offline preflight](CONTROL-PREFLIGHT.md) exercises
@@ -615,7 +618,7 @@ before any completion claim.
   repeat release checks after any runtime or validator change, deployed station predictive-safety evidence,
   command-enabled UI and identity verification, confirmed station/task scope, physical execution
   and task outcome, matched run timing, recordings, and live and historical
-  replay checks. The [read-only station evidence](CONTROL-PREFLIGHT.md#read-only-station-calibration-check)
-  documents the gap between public telemetry and a deployed collision-guard
-  attestation.
+  replay checks. The [current station evidence](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
+  separates the offline guard result from active guard binding, physical
+  readiness, and camera calibration.
 

@@ -74,8 +74,8 @@ no robot session and requested no images or motion.
 | [Robo-house](https://yam-session-api.n5hthc3gj4cqy.us-east-1.cs.amazonlightsail.com/v1/robots/robot-ba8413962083809c/calibration) | `40a9220259748447f0564404fbc0aa40e236786182992895cef9ee0e51f88f11` | The published ID differed from the configured fixture ID. The adapter rejected that binding. |
 
 Both reports lacked a controller safety hash. The pinned workspace files
-require swept collision checks. The deployed guard version and its
-predictive-contact rejection remain unverified at both stations.
+require swept collision checks. This public check left guard deployment
+and predictive-contact rejection unverified at both stations.
 
 The documented public [API contract](https://yam-session-api.n5hthc3gj4cqy.us-east-1.cs.amazonlightsail.com/v1/contracts)
 and both public station observation routes returned HTTP 200 on
@@ -93,6 +93,47 @@ reviewed source. Verify the matching guard with existing station validation
 evidence or a controller test with actuator dispatch disabled. Public
 readiness telemetry alone cannot verify that binding. This read-only check
 opened no session and requested no imagery or movement.
+
+## Current Robo-house gateway preflight
+
+On December 13, 2026, the public Robo-house calibration and observation
+GETs returned HTTP 200. Report
+`40a9220259748447f0564404fbc0aa40e236786182992895cef9ee0e51f88f11`
+and model binding
+`93c4db966dca49dbb831a2215f4dfc5fb83bf82eabfe99b3035a027aa7fc9275`
+passed the exact pinned `station_control` constructor offline for both
+arms. Its extrinsics still report `experimental_requires_fresh_validation`.
+Public observation reported `DISABLED`, `hardware_not_initialized`,
+`homed: false` and `settled: false`. The local operator also reported
+`DISABLED`, drives disabled and torque-off verified.
+
+The installed operator source statically loads the named safety configuration
+and constructs a guard with forward-kinematics and collision callbacks.
+The installed source and default configuration predated the listener's
+start time. The listener was launched through a Python wrapper, and the
+status endpoint supplied no runtime guard or configuration digest.
+The installed files differed from the previously reviewed public controller
+commit. The fingerprints below identify the files used for the local fixture.
+
+| Installed artifact | SHA-256 |
+| --- | --- |
+| Operator source containing trajectory admission | `f51eb55f83327bf805b775ccaf27e718d8f7adf812606386619716fe523d5704` |
+| Bimanual guard | `0248353c4dd4164462c69ff4400610d41a30109298c4901170802cf19dec2fbd` |
+| Default safety configuration, collision checking required | `9fc84e224acd02ab5089050942a4497f986e899eb02a66202aa7aa86ce845311` |
+| Trajectory parser | `1c640b6d144d8b55c2a77ae584e71a91cb50d036ddc5d548fe4d656dd5d74483` |
+| Trajectory retimer | `e340ff8126631e41dfbaf1b7a0cc15e2efe0b79696e1021150ca6f97ebe4f285` |
+
+The local fixture exercised the installed trajectory admission function,
+position-fetch helper, parser, retimer and guard with the installed numerical
+defaults. It supplied synthetic joint feedback, kinematics and swept-contact
+results, and replaced actuator dispatch and thread launch with local stubs.
+The clear case reached one launch stub after three swept samples. An injected
+intermediate collision returned `predicted_collision`, an absent checker
+returned `collision_checker_unavailable`, and disabled mode returned
+`operator_not_authorized`. All three failures stopped before the launch stub.
+The command took 1.46 s with zero actuator calls. Current live guard binding,
+collision geometry, camera accuracy and physical station readiness still
+need separate evidence.
 
 ## Browser fixture verification
 
