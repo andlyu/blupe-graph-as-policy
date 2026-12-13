@@ -1065,3 +1065,19 @@ tool path. It rejected ambiguous and depthless detections and a square
 green object. The exact workflow regression verified zero actuator
 submissions when initial detection failed. The check made no model calls
 and recorded no live footage.
+
+### Public CPU RGB-D release
+
+On December 13, 2026 the public playground promoted runtime
+[`6dfecca45ab88366347fd9e2cc68fc06ed4045e5`](https://github.com/andlyu/blupe-graph-as-policy/commit/6dfecca45ab88366347fd9e2cc68fc06ed4045e5).
+The deployment host passed all 60 checks in 57.884 s in a network-isolated
+service that ran for 61.811 s. The log SHA-256 was
+`a303c7f3a3d36e6f990fe68e685b0e1eff5b03b2dfa3bb66fce0b7cdff966eb4`.
+[GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49135358235)
+passed on the same revision.
+
+At 16:42:29 UTC the public homepage, script and anonymous session returned
+HTTP 200. The session reported the marker task, CPU RGB-D perception, and
+the reviewed setup message in read-only mode. The public check sent no
+robot queue, motion, camera or model request. Physical execution and replay
+remain pending.
