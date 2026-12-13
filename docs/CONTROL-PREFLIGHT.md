@@ -682,3 +682,42 @@ distinguishes native BF16 from the emulation probe below compute capability
 8.0. Test the actual image tools, allocation and latency on the selected
 host before promoting a command-enabled release. This inventory did not
 install packages, run inference, join a robot queue or command motion.
+
+## SAM3 runtime benchmark
+
+On December 13, 2026, both tests used the selected SAM3 checkpoint
+`3c879f39826c281e95690f02c7821c4de09afae7` and a generated 640 × 480 image.
+The Apple Silicon test used the [upstream CPU compatibility candidate](https://github.com/facebookresearch/sam3/pull/627)
+`c5a0282e37bfeaaa8ca10a5c4bb7b154830352d6`. The first GaP tool RPC
+timed out at 180 s. A separate process loaded the CPU checkpoint in
+13.33 s and ran the same box tool directly in 164.04 s with 0.9999 best
+mask IoU. That process exited with status 139 during the text call, before
+returning text-prompt masks. The peak resident memory after the CPU box
+call was 7,723,827,200 bytes. This CPU build is experimental and was
+kept out of the deployed runtime.
+
+The researcher then authorized one temporary RunPod L4. The Secure Cloud
+host reported driver `595.112.07`, 23,034 MiB visible GPU memory, and
+PyTorch `2.12.0+cu130` with CUDA 13.0. It ran the exact pinned GaP engine
+and Open Robot Skills worker, using the original SAM3 package revision
+`b26a5f330e05d321afb39d01d3d4881f258f65ff`. The 3,450,062,241-byte checkpoint
+download matched the checksum of the originally selected local artifact.
+
+| GaP RPC | First call | Warm call | Best synthetic-mask IoU |
+| --- | ---: | ---: | ---: |
+| `sam3.segment_box` | 16.413 s | 0.183 s | 0.9999 |
+| `sam3.segment_text` | 0.793 s | 0.270 s | 0.9988 |
+
+The first box call included model startup. The successful command took
+18.97 s. The GPU memory sampling peak was 4,862 MiB and the SAM3 process
+peak RSS was 8,177,143,808 bytes. The first launch had stopped before
+inference because the image lacked `/usr/bin/time`. Rerunning with Bash's
+timer exercised the same installed worker and weights.
+
+The quoted rate was `$0.69/hour`. The temporary pod was created at about
+12:28:42 UTC and confirmed terminated at 12:36:17 UTC. Estimated compute
+cost at that rate was about `$0.09`. The provider billing record was not
+available at termination. The benchmark used no camera footage, robot
+session, motion, or Vertex model call. The website continues to use its
+read-only release while the command-enabled deployment and physical
+task remain unverified.
