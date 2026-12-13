@@ -490,6 +490,30 @@ The actual Robo-house task measurements and physical verification are pending.
 
 ## Current read-only release
 
+On December 13, 2026 at 10:02:07 UTC, the public
+[GaP playground](https://graph-as-policy.54.209.185.15.sslip.io/) began
+serving [a312ef54f63e30f569e362e05d7000334ad923c0](https://github.com/andlyu/blupe-graph-as-policy/commit/a312ef54f63e30f569e362e05d7000334ad923c0),
+which includes the final placement requirement and the reference worker startup
+check. The public service uses the read-only launcher. GaP, ER 2 and Caddy
+reported active after the rollout.
+
+The exact source passed [GitHub Actions](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49095529403)
+and the production-host release gate. All 41 tests passed with the pinned
+GaP, BluPe and Open Robot Skills exports and Python 3.12.3. The systemd
+test unit had private networking and a 512 MiB memory limit. Test time
+was 41.070 s, command time was 47.04 s, and peak resident memory was
+409,220 KiB. The host log SHA-256 is
+`9104a5ae000fb399981357c94718a4740b33dd628a2f27ca49a98a894276b878`.
+
+The anonymous browser showed Graph-as-Policy as the approach and disabled
+Run. All four Robo-house camera tiles were drawn from the muted 2560 × 1080
+stream. The Observer frame counter advanced from 53 to 91 between checks.
+The browser verification saved no footage. A separate readiness GET
+returned `DISABLED`, `hardware_not_initialized`, `homed: false` and
+`settled: false`. The physical task and replay remain pending.
+
+### Read-only release with reviewed setup
+
 On December 13, 2026 at 09:40:24 UTC, the public
 [GaP playground](https://graph-as-policy.54.209.185.15.sslip.io/) started
 serving [a90cf124be992f3a980ff10380284d4a527f1a3e](https://github.com/andlyu/blupe-graph-as-policy/commit/a90cf124be992f3a980ff10380284d4a527f1a3e)
@@ -510,7 +534,7 @@ frames in the 1920 × 1080 Robo-house Observer tile. The 2560 × 1080 HLS
 stream was muted and Run was disabled. The check took 2.99 s and saved
 no footage. Physical task and replay verification are pending.
 
-### Previous read-only release
+### Earlier read-only release with grasp and placement evidence
 
 On December 13, 2026 at 08:50:59 UTC, the public
 [GaP playground](https://graph-as-policy.54.209.185.15.sslip.io/) started

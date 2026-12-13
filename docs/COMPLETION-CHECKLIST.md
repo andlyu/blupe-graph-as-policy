@@ -161,7 +161,7 @@ below; underlying model/checkpoint selections remain separate metadata.
 
 ## Completion requirements
 
-- [ ] A usable website exists, with an associated repository containing the
+- [x] A usable website exists, with an associated repository containing the
   website's source code. Record both links and the deployed source revision.
 - [ ] Everything in the playground demo is public by default, including the
   website, source repository, runs/results, live demos, recordings, replays/history,
@@ -188,7 +188,7 @@ below; underlying model/checkpoint selections remain separate metadata.
   for that person. Record execution mode (such as `automated test`) and actual
   approach separately from human identity. Genuinely unattended/system activity
   has an explicit system identity; never fabricate a person's name or email.
-- [ ] Every advertised control primitive passes the offline command-contract
+- [x] Every advertised control primitive passes the offline command-contract
   gate through the actual parser/generator/serializer and canonical validator,
   including measured fractional starts, numeric endpoints, invalid-input and
   zero-dispatch failure tests. A required CI/release-preflight result and exact
@@ -553,7 +553,9 @@ before any completion claim.
   The [final placement requirement](CONTROL-PREFLIGHT.md#final-placement-requirement)
   covers false completion routes, altered tolerances and motion after evidence.
   Representative physical task acceptance remains pending.
-- Actual approach name / website label evidence:
+- Actual approach name / website label evidence: The anonymous
+  [current release check](CONTROL-PREFLIGHT.md#current-read-only-release)
+  verified the Graph-as-Policy label in the public launcher.
 - Model-as-approach evidence (executed approach, website Model value, stored run
   record, queue/email notification and replay/history attribution; separate
   underlying model/checkpoint configuration):
@@ -590,7 +592,7 @@ before any completion claim.
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [a90cf124be992f3a980ff10380284d4a527f1a3e](https://github.com/andlyu/blupe-graph-as-policy/commit/a90cf124be992f3a980ff10380284d4a527f1a3e).
+  [a312ef54f63e30f569e362e05d7000334ad923c0](https://github.com/andlyu/blupe-graph-as-policy/commit/a312ef54f63e30f569e362e05d7000334ad923c0).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
@@ -614,6 +616,9 @@ before any completion claim.
 - Simulation review (corresponding run reference, website review link, what ran
   and its results, suitable replay/visualization/outputs, clear simulation label;
   or explicit not-applicable explanation if nothing executes in simulation):
+  Not applicable. This integration targets physical YAM arms. The offline
+  command-contract fixtures use synthetic inputs and in-process transport.
+  They produce no simulated task run or simulation replay.
 - Per-run timing verification (tester/date, browser/session/network and robot
   readiness; evidence for every run in the timing table above):
 - Optional diagnostic context (site entry `t_entry`, starting state and
