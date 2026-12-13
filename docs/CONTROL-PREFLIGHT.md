@@ -386,3 +386,31 @@ before transfer, a center inside the box with an envelope crossing the
 boundary failed placement, and a movement invalidated the preceding
 detection. All 35 offline tests passed in 9.459 s under Python 3.12.
 The physical run still needs measured station geometry and task replay.
+
+## Current read-only release
+
+On December 13, 2026 at 08:50:59 UTC, the public
+[GaP playground](https://graph-as-policy.54.209.185.15.sslip.io/) started
+serving [33178d2a5889e1aa0ea20baa1bd1148bddf9e892](https://github.com/andlyu/blupe-graph-as-policy/commit/33178d2a5889e1aa0ea20baa1bd1148bddf9e892).
+The GaP service reported the new source directory and kept its read-only
+launcher. The loopback anonymous session returned `read_only: true`.
+The GaP, ER 2 and Caddy services were active after promotion.
+
+Before promotion, `bash tools/run.sh -m unittest discover -s tests -v`
+passed all 35 checks using the staged Python 3.12.3 environment and exact
+GaP, BluPe and Open Robot Skills source pins. The transient systemd process
+had private networking and a 512 MiB memory limit. Test time was 40.836 s,
+command time was 45.36 s, and peak resident memory was 344,220 KiB. The first
+transient unit exited before testing because its private temporary mount
+hid the staged checkout under `/var/tmp`. The successful run used a
+task-local temporary directory and retained the network and memory limits.
+The host log SHA-256 is
+`9956168c65d02467d1867563fa95cb02170ee9fd36eff63705e4b08c83d195ba`.
+The [same source's GitHub check](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49088664986)
+also passed.
+
+After promotion, anonymous Chrome playback produced three advancing
+frames in the 1920 × 1080 Robo-house Observer tile. The 2560 × 1080 HLS
+stream was muted, Run was disabled and the check saved no footage. The
+browser command took 3.10 s. Live model, command-enabled deployment and
+physical task and replay verification are pending.

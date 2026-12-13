@@ -518,7 +518,7 @@ before any completion claim.
   actual packet generator/serializer/validator revisions, required CI/preflight
   command/result and endpoint/interior/invalid-input/zero-dispatch coverage):
   See the [offline control coverage](CONTROL-PREFLIGHT.md) and the
-  [passing production-host preflight](CONTROL-PREFLIGHT.md#bounded-deployment-host-preflight).
+  [passing current production-host preflight](CONTROL-PREFLIGHT.md#current-read-only-release).
   The [pose planning fixture](CONTROL-PREFLIGHT.md#pose-planning-from-calibrated-targets)
   links a calibrated target to a bounded native packet through real GaP nodes.
 - Failure regressions (sanitized packet/starting state, dispatch classification,
@@ -566,11 +566,12 @@ before any completion claim.
   [Public Robo-house playground, read-only](https://graph-as-policy.54.209.185.15.sslip.io/).
 - Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
-  the server-side Run rejection. The [Observer playback check](CONTROL-PREFLIGHT.md#robo-house-observer-playback)
-  verified advancing live video for Robo-house. Command-enabled deployment is pending.
+  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#current-read-only-release)
+  verified the promoted read-only revision, disabled Run and advancing live
+  video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [bd64c06d5486b85bbce7fa0d54f612428f696869](https://github.com/andlyu/blupe-graph-as-policy/commit/bd64c06d5486b85bbce7fa0d54f612428f696869).
+  [33178d2a5889e1aa0ea20baa1bd1148bddf9e892](https://github.com/andlyu/blupe-graph-as-policy/commit/33178d2a5889e1aa0ea20baa1bd1148bddf9e892).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
