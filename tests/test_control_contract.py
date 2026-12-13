@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 
 import numpy as np
 from scipy.spatial.transform import Rotation
-from gap_core.errors import GraphValidationError, NodeExecutionError
+from gap_core.errors import GraphValidationError, NodeExecutionError, PipelineError
 from gap.skills import SkillsRegistry
 from gap_core.tools import ToolRegistry
 from gap_core.types import pose_to_matrix
@@ -736,6 +736,101 @@ class ControlContract(unittest.TestCase):
                 with self.assertRaisesRegex(NodeExecutionError, message):
                     self.dispatch(policy, feedback(station))
         self.assertEqual(self.sent, [])
+
+    def test_fresh_grasp_and_placement_evidence_route_real_gap_graph(self):
+        station = "robot-ba8413962083809c"
+        arm = "right"
+        baseline = self.policy(station, workflow({"read": tool("read_state")}))
+        hand = np.asarray(baseline._control.pose_summary(feedback(station))[arm]["position_m"])
+        del baseline
+        start_center = hand + [0., 0., -.02]
+        box_center = hand + [0., .02, .015]
+        interior_rotation = Rotation.from_euler("z", 45, degrees=True)
+        outside_center = box_center + interior_rotation.apply([.020, 0., 0.])
+
+        def box(center):
+            return {"center": dict(zip("xyz", center.tolist())),
+                    "extent": {"x": .015, "y": .007, "z": .010},
+                    "orientation": {"w": 1., "x": 0., "y": 0., "z": 0.}}
+
+        interior = {
+            "center": dict(zip("xyz", box_center.tolist())),
+            "extent": {"x": .028, "y": .025, "z": .025},
+            "orientation": dict(zip("xyzw", interior_rotation.as_quat().tolist())),
+        }
+
+        def detect(frame):
+            return tool("locate_overhead_object", arm=arm, object_name="block",
+                        frame_id={"$ref": f"{frame}.frame_id"})
+
+        def translate(delta):
+            return tool("adjust_pose", arm=arm, delta_m=delta, rotation_vector_rad=[0., 0., 0.])
+
+        for case, n_packets in (("success", 5), ("empty grasp", 2), ("outside interior", 5), ("stale", 6)):
+            with self.subTest(case=case):
+                mock_stack = Mock(spec=ReferencePerception)
+                lifted_center = start_center if case == "empty grasp" else start_center + [0., 0., .04]
+                post_center = outside_center if case == "outside interior" else box_center
+                mock_stack.locate.side_effect = [box(start_center), box(lifted_center), box(post_center)]
+                camera = ApiDepth("https://offline.invalid", robot_id=station)
+                graph = workflow({
+                    "begin": tool("capture_overhead_rgbd"), "before": detect("begin"),
+                    "close": tool("set_gripper", arm=arm, fraction=.3),
+                    "lift": translate([0., 0., .04]),
+                    "after_lift": tool("capture_overhead_rgbd"), "lifted": detect("after_lift"),
+                    "grasp_evidence": tool("verify_grasp", before_detection_id={"$ref": "before.detection_id"},
+                                           lifted_detection_id={"$ref": "lifted.detection_id"}, minimum_lift_m=.025,
+                                           maximum_tracking_error_m=.008, maximum_hand_distance_m=.04,
+                                           maximum_closed_fraction=.50),
+                    "transfer": translate([0., .02, 0.]),
+                    "release": tool("set_gripper", arm=arm, fraction=1.),
+                    "withdraw": translate([0., 0., .025]),
+                    "after_release": tool("capture_overhead_rgbd"), "released": detect("after_release"),
+                    **({"move_after_capture": translate([.005, 0., 0.])} if case == "stale" else {}),
+                    "placement_evidence": tool(
+                        "verify_placement", grasp_detection_id={"$ref": "lifted.detection_id"},
+                        released_detection_id={"$ref": "released.detection_id"},
+                        box_interior=interior, minimum_margin_m=.004, minimum_open_fraction=.85,
+                        minimum_hand_distance_m=.025),
+                })
+                graph["nodes"]["abort"] = {"type": "end", "status": "failure"}
+                graph["edges"] = [edge for edge in graph["edges"]
+                                  if edge[0] not in ("grasp_evidence", "placement_evidence")]
+                graph["conditional_edges"] = {
+                    "grasp_evidence": {"router_field": "route", "mapping": {"verified": "transfer",
+                                                                          "not_verified": "abort"}},
+                    "placement_evidence": {"router_field": "route", "mapping": {"verified": "done",
+                                                                              "not_verified": "abort"}},
+                }
+                policy = self.policy(station, graph, overhead=camera, reference_perception=mock_stack)
+
+                def capture(*args):
+                    settled_at = policy._settled_observation["observed_at"]
+                    return overhead_bundle(policy._overhead_calibration, settled_at + .005)
+
+                state = feedback(station)
+                self.sent.clear()
+                with (patch.object(camera, "read", side_effect=capture),
+                      patch.object(DepthSnapshot, "age", return_value=.05)):
+                    for _ in range(n_packets):
+                        _, state = self.dispatch(policy, state)
+                    if case == "success":
+                        self.complete(policy, state)
+                    elif case == "stale":
+                        with self.assertRaisesRegex(NodeExecutionError, "current post-motion detection"):
+                            self.dispatch(policy, state)
+                    else:
+                        with self.assertRaises(PipelineError):
+                            self.dispatch(policy, state)
+                self.assertEqual(len(self.sent), n_packets)
+                path = policy._recordings / "gap-trace/node_data"
+                grasp = json.loads((path / "grasp_evidence/output.json").read_text())
+                self.assertEqual(grasp["verified"], case != "empty grasp")
+                if case in ("success", "outside interior"):
+                    placed = json.loads((path / "placement_evidence/output.json").read_text())
+                    self.assertEqual(placed["verified"], case == "success")
+                    if case == "outside interior":
+                        self.assertLess(placed["interior_margin_m"], 0)
 
     def test_requires_fresh_admitted_matched_home_and_calibration(self):
         for station in STATIONS:

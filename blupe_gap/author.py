@@ -34,6 +34,12 @@ state before another step. Route failed checks to a failure end. Use fresh
 measured checks for any successful grasp and placement claims. If an actuator
 result is unknown, terminate. Do not add fallback actuator commands.
 
+For block pick-and-place, pass the pre-close and post-lift detection IDs to
+yam.verify_grasp. Enter transfer only on its verified route. After release and
+withdrawal, use a new detection and pass its ID with the verified post-lift ID
+to yam.verify_placement. Use the reviewed interior of the receiving box in
+the same arm base and the task's measured tolerances.
+
 Tool nodes take an "inputs" object; subgraphs may also use noop exit markers.
 No scripts, routers, external bundles, streams, executable checkpoints or
 end recovery actions. Unknown geometry or an unavailable required capability

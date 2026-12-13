@@ -369,3 +369,20 @@ script before either candidate was written. All 34 offline checks passed
 in 8.996 s of test time under the declared Python 3.12 dependencies.
 Live provider responses, model revisions, and task feasibility remain
 unverified.
+
+## Observed grasp and placement
+
+The GaP runner now keeps each detection with its acquisition time, arm,
+matched command cursor and measured pose. The grasp check compares
+pre-close and post-lift evidence for the same object. On the verified
+route, a later detection can check the gripper opening, hand withdrawal
+and observed object envelope inside the reviewed box interior.
+
+On December 13, 2026, the offline Robo-house fixture passed a close,
+lift, transfer, release and withdrawal through the actual bounded
+packet builder and the GaP executor. Synthetic RGB-D and fixture object
+boxes supplied the observations. A stationary object stopped the graph
+before transfer, a center inside the box with an envelope crossing the
+boundary failed placement, and a movement invalidated the preceding
+detection. All 35 offline tests passed in 9.459 s under Python 3.12.
+The physical run still needs measured station geometry and task replay.

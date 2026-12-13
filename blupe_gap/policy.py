@@ -1,6 +1,7 @@
 """Bridge upstream GaP tools to one already-admitted BluPe runner lease."""
 
 from copy import deepcopy
+from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 from queue import Empty
@@ -24,7 +25,7 @@ from remote_yam.controller_workspace import workspace_for_robot
 from remote_yam.mujoco_ik import ROBOT_SHA256
 from remote_yam.program_packet_bridge import ProgramPacketBridge
 from remote_yam.providers import PolicyComplete
-from remote_yam.roboharness_control import ARMS, InputRejected, RoboHarnessControl, fields, vector
+from remote_yam.roboharness_control import ARMS, InputRejected, RoboHarnessControl, fields, number, vector
 from remote_yam.session import SessionAPIError
 
 from . import APPROACH, PROVIDER
@@ -60,6 +61,7 @@ class SurfacePoint(TypedDict):
 
 
 class LocatedObject(TypedDict):
+    detection_id: str
     obb: OrientedBoundingBox
     captured_at: float
     arm: str
@@ -71,6 +73,49 @@ class PoseStep(TypedDict):
     position_error_m: float
     orientation_error_rad: float
     at_target: bool
+
+
+class GraspEvidence(TypedDict):
+    route: str
+    verified: bool
+    object_lift_m: float
+    hand_lift_m: float
+    tracking_error_m: float
+    hand_distance_m: float
+    gripper_fraction: float
+
+
+class PlacementEvidence(TypedDict):
+    route: str
+    verified: bool
+    interior_margin_m: float
+    hand_distance_m: float
+    gripper_fraction: float
+
+
+@dataclass(frozen=True)
+class ObjectObservation:
+    arm: str
+    object_name: str
+    frame_id: str
+    step_id: int
+    captured_at: float
+    obb: OrientedBoundingBox
+    pose: Pose
+
+
+def _xyz(values: Vec3, label: str) -> np.ndarray:
+    fields(values, "xyz")
+    return vector([values[axis] for axis in "xyz"], 3, label)
+
+
+def _box_rotation(box: OrientedBoundingBox) -> np.ndarray:
+    orientation = box["orientation"]
+    fields(orientation, "wxyz")
+    quat = vector([orientation[axis] for axis in "xyzw"], 4, "box orientation")
+    if not np.isclose(float(np.hypot.reduce(quat)), 1, rtol=0, atol=1e-5):
+        raise InputRejected("Expected a unit quaternion for box orientation; no motion sent")
+    return Rotation.from_quat(quat).as_matrix()
 
 
 class RunEnded(RuntimeError):
@@ -123,6 +168,8 @@ class GraphAsPolicy(ProgramPacketBridge):
         self._overhead = overhead
         self._reference_perception = reference_perception
         self._overhead_frame = None
+        self._located: dict[str, ObjectObservation] = {}
+        self._verified_grasps: dict[str, str] = {}
         self._stage = "waiting_for_home"
         self._control = station_control(robot_id, calibration_report, calibration_id)
         self._calibration_id = calibration_id
@@ -216,8 +263,7 @@ class GraphAsPolicy(ProgramPacketBridge):
                        target_orientation: Quaternion | None = None) -> PoseStep:
         if arm not in ARMS:
             raise InputRejected("Choose left or right arm; no motion sent")
-        fields(target_position_m, "xyz")
-        target = vector([target_position_m[axis] for axis in "xyz"], 3, "target_position_m")
+        target = _xyz(target_position_m, "target_position_m")
         if offset_m is not None:
             with np.errstate(over="ignore"):
                 target += vector(offset_m, 3, "offset_m")
@@ -253,8 +299,10 @@ class GraphAsPolicy(ProgramPacketBridge):
         }
 
     def _require_stationary(self):
-        if not depth_robot_stopped(self._fresh_state()):
+        observation = self._fresh_state()
+        if not depth_robot_stopped(observation):
             raise RuntimeError("Overhead RGB-D requires settled hardware")
+        return observation
 
     def capture_overhead_rgbd(self) -> OverheadFrame:
         self._overhead_frame = None
@@ -320,9 +368,85 @@ class GraphAsPolicy(ProgramPacketBridge):
         except ReferencePerceptionUnavailable as exc:
             self._check_cancelled()
             raise RunEnded(str(exc)) from exc
-        self._require_stationary()
+        observation = self._require_stationary()
+        detection_id = uuid4().hex
+        captured_at = snapshot.metadata["captured_at"]
+        self._located[detection_id] = ObjectObservation(
+            arm, object_name.strip(), frame_id, observation["step_id"], captured_at,
+            deepcopy(obb), self._state(observation)[arm],
+        )
         self._report("executing_workflow", "Reference perception returned a calibrated object box.")
-        return {"obb": obb, "arm": arm, "captured_at": snapshot.metadata["captured_at"]}
+        return {"detection_id": detection_id, "obb": obb, "arm": arm, "captured_at": captured_at}
+
+    def _evidence_pair(self, prior_id: str, current_id: str) -> tuple[ObjectObservation, ObjectObservation]:
+        prior, current = self._located.get(prior_id), self._located.get(current_id)
+        if (prior is None or current is None or prior.arm != current.arm
+                or prior.object_name != current.object_name):
+            raise InputRejected("Evidence needs matched detections of the same object and arm")
+        if prior.step_id >= current.step_id or prior.captured_at >= current.captured_at:
+            raise InputRejected("Evidence needs a new detection after a settled movement")
+        observation = self._require_stationary()
+        if (self._overhead_frame is None or self._overhead_frame[0] != current.frame_id
+                or observation["step_id"] != current.step_id):
+            raise InputRejected("Evidence needs the current post-motion detection")
+        return prior, current
+
+    def verify_grasp(self, before_detection_id: str, lifted_detection_id: str, minimum_lift_m: float,
+                     maximum_tracking_error_m: float, maximum_hand_distance_m: float,
+                     maximum_closed_fraction: float) -> GraspEvidence:
+        before, lifted = self._evidence_pair(before_detection_id, lifted_detection_id)
+        minimum_lift = number(minimum_lift_m, "minimum_lift_m", np.finfo(float).tiny)
+        maximum_error = number(maximum_tracking_error_m, "maximum_tracking_error_m", 0)
+        maximum_distance = number(maximum_hand_distance_m, "maximum_hand_distance_m", np.finfo(float).tiny)
+        closed_limit = number(maximum_closed_fraction, "maximum_closed_fraction", 0, 1)
+        center = _xyz(lifted.obb["center"], "lifted object center")
+        object_motion = center - _xyz(before.obb["center"], "original object center")
+        hand = np.asarray(lifted.pose["position_m"])
+        hand_motion = hand - before.pose["position_m"]
+        tracking_error = float(np.linalg.norm(object_motion - hand_motion))
+        hand_distance = float(np.linalg.norm(center - hand))
+        gripper = lifted.pose["gripper"]
+        verified = bool(gripper < before.pose["gripper"] and gripper <= closed_limit
+                        and object_motion[2] >= minimum_lift and hand_motion[2] >= minimum_lift
+                        and tracking_error <= maximum_error and hand_distance <= maximum_distance)
+        self._verified_grasps.pop(lifted.arm, None)
+        if verified:
+            self._verified_grasps[lifted.arm] = lifted_detection_id
+        return {
+            "route": "verified" if verified else "not_verified", "verified": verified,
+            "object_lift_m": float(object_motion[2]), "hand_lift_m": float(hand_motion[2]),
+            "tracking_error_m": tracking_error, "hand_distance_m": hand_distance,
+            "gripper_fraction": gripper,
+        }
+
+    def verify_placement(self, grasp_detection_id: str, released_detection_id: str,
+                         box_interior: OrientedBoundingBox, minimum_margin_m: float,
+                         minimum_open_fraction: float, minimum_hand_distance_m: float) -> PlacementEvidence:
+        grasp, released = self._evidence_pair(grasp_detection_id, released_detection_id)
+        if self._verified_grasps.get(grasp.arm) != grasp_detection_id:
+            raise InputRejected("Placement evidence needs a verified grasp from this run")
+        margin_required = number(minimum_margin_m, "minimum_margin_m", 0)
+        open_required = number(minimum_open_fraction, "minimum_open_fraction", 0, 1)
+        distance_required = number(minimum_hand_distance_m, "minimum_hand_distance_m", np.finfo(float).tiny)
+        fields(box_interior, ("center", "extent", "orientation"))
+        half_size = _xyz(box_interior["extent"], "box interior half-extents")
+        if np.any(half_size <= 0):
+            raise InputRejected("Box interior needs three positive half-extents")
+        relative_rotation = _box_rotation(box_interior).T
+        center = _xyz(released.obb["center"], "released object center")
+        displacement = center - _xyz(box_interior["center"], "box interior center")
+        # Project the observed envelope onto each axis of the measured interior.
+        observed_extent = _xyz(released.obb["extent"], "released object half-extents")
+        envelope = np.abs(relative_rotation @ _box_rotation(released.obb)) @ observed_extent
+        margin = float(np.min(half_size - np.abs(relative_rotation @ displacement) - envelope))
+        hand_distance = float(np.linalg.norm(center - released.pose["position_m"]))
+        gripper = released.pose["gripper"]
+        verified = (gripper > grasp.pose["gripper"] and gripper >= open_required
+                    and margin >= margin_required and hand_distance >= distance_required)
+        return {
+            "route": "verified" if verified else "not_verified", "verified": verified,
+            "interior_margin_m": margin, "hand_distance_m": hand_distance, "gripper_fraction": gripper,
+        }
 
     def adjust_pose(self, arm: str, delta_m: list[float], rotation_vector_rad: list[float]) -> YAMState:
         return self._send({
@@ -361,6 +485,8 @@ class GraphAsPolicy(ProgramPacketBridge):
                 self._report("graph_failed", str(exc))
         finally:
             self._overhead_frame = None
+            self._located.clear()
+            self._verified_grasps.clear()
             try:
                 if self._overhead is not None:
                     self._overhead.connection.close()
@@ -443,6 +569,8 @@ def yam_tools(policy: GraphAsPolicy | None = None, *, overhead: bool, reference:
         if not overhead:
             raise ValueError("Reference perception needs the calibrated overhead RGB-D camera")
         tools["locate_overhead_object"] = "Locate a named object as a 3D box in a selected YAM arm base."
+        tools["verify_grasp"] = "Check that a detected object moved with the closing and lifting hand."
+        tools["verify_placement"] = "Check the released object's observed envelope against a reviewed box interior."
 
     registry = ToolRegistry()
     for method, summary in tools.items():

@@ -531,6 +531,9 @@ before any completion claim.
 - Representative task acceptance (capability/task, approach/grasp/lift/transfer/
   release/withdrawal where applicable, fresh verified outcome, exclusions and
   current requirements reopened by later failures or changed control code):
+  The [offline grasp and placement fixture](CONTROL-PREFLIGHT.md#observed-grasp-and-placement)
+  verifies measured outcome routing with synthetic observations.
+  Representative physical task acceptance remains pending.
 - Actual approach name / website label evidence:
 - Model-as-approach evidence (executed approach, website Model value, stored run
   record, queue/email notification and replay/history attribution; separate
