@@ -1,5 +1,6 @@
 """Use GaP's pinned reference perception skill on a calibrated BluPe frame."""
 
+from collections.abc import Callable
 from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path
@@ -47,14 +48,19 @@ def reference_camera(snapshot, arm: str) -> CameraFrame:
 
 
 class ReferencePerception:
-    def __init__(self, skills: SkillsRegistry, tools: ToolRegistry):
+    def __init__(self, skills: SkillsRegistry, tools: ToolRegistry,
+                 *, connection_check: Callable[[], bool] | None = None):
         self._tools = tools
+        self._connection_check = connection_check
         self._recipe = skills.get("perceiving-objects").canonical_scripts["perceive_dino_vlm"].module
         # The reference demo assumes an episode owns a process. The hosted
         # runner serves multiple leases, so never reuse a cached container
         # cloud or persist image-derived cache entries across visitors.
         self._recipe._CACHE_ENABLED = False
         self._recipe._static_container_anchor = lambda _object_name, result: result
+
+    def workers_connected(self) -> bool:
+        return self._connection_check is None or self._connection_check()
 
     def warm_image_tools(self) -> dict[str, float]:
         """Exercise the local image workers before the playground admits runs."""
@@ -132,17 +138,17 @@ def open_reference_perception(checkout: Path, *, worker_host: str | None = None)
             skills.get(name).meta.serving.env.update(image_env)
 
     tools = ToolRegistry()
-    perception = ReferencePerception(skills, tools)
     manager = ToolBundleManager(skills, tools)
     with ExitStack() as resources:
         resources.callback(manager.shutdown_all)
         manager.boot_all(local_bundles)
+        connection_check = None
         if worker_host is not None:
-            resources.enter_context(open_remote_reference_tools(worker_host, checkout, tools))
+            connection_check = resources.enter_context(open_remote_reference_tools(worker_host, checkout, tools))
         required = {"grounding-dino.detect", "vlm.query", "vlm.query_yes_no",
                     "sam3.segment_box", "sam3.segment_text", "geometry.mask_to_world_points",
                     "geometry.filter_and_compute_obb"}
         missing = sorted(name for name in required if name not in tools)
         if missing:
             raise ReferencePerceptionUnavailable("Reference tool catalog is missing " + ", ".join(missing))
-        yield perception
+        yield ReferencePerception(skills, tools, connection_check=connection_check)

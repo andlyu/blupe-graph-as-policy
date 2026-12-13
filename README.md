@@ -174,7 +174,9 @@ restrict,command="/bin/bash /srv/blupe-gap/tools/reference-ssh-worker.sh /srv/re
 
 The playground verifies the worker's source and checkpoint revisions before
 opening its HTTP listener. The worker accepts only the readiness check and
-the three pinned perception bundles. It receives image and geometry inputs
+the three pinned perception bundles. A Run request checks the active worker
+processes before queue entry. If an SSH worker has disconnected, the site
+reports the failure beside Run. The worker receives image and geometry inputs
 through SSH and GaP's stdio RPC. Vertex requests originate from the playground
 host with its existing credentials. The playground continues handling queue
 admission, runner identity, motion, and replay through BluPe.

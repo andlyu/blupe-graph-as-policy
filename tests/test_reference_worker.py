@@ -59,13 +59,15 @@ class ReferenceWorkerTest(unittest.TestCase):
         self.tools = ToolRegistry()
 
     def test_worker_verification_and_actual_gap_rpc(self):
-        with open_remote_reference_tools("fixture-host", self.root, self.tools):
+        with open_remote_reference_tools("fixture-host", self.root, self.tools) as connected:
+            self.assertTrue(connected())
             image = np.full((4, 8, 3), 175, dtype=np.uint8)
             for bundle, names in GPU_BUNDLES.items():
                 for name in sorted(names):
                     self.assertEqual(self.tools.invoke(name, image=image),
                                      {"bundle": bundle, "first_pixel": 175})
             self.assertNotIn("sam3.non_runner_tool", self.tools)
+        self.assertFalse(connected())
         self.assertTrue(all((self.root / ("closed-" + bundle)).exists()
                             for bundle in GPU_BUNDLES))
 

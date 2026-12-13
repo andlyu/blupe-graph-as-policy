@@ -70,11 +70,13 @@ def open_remote_reference_tools(host: str, checkout: Path, tools):
         raise ValueError("The private reference worker reported unexpected source or checkpoint revisions")
 
     with ExitStack() as workers:
+        clients = []
         registrations = []
         for bundle, required in GPU_BUNDLES.items():
             client = ToolClient(bundle, checkout / "tools" / bundle, command=[*ssh, bundle],
                                 call_timeout_s=60, use_uv=False)
             workers.callback(client.close)
+            clients.append(client)
             catalog = {entry.name: entry for entry in client.catalog}
             missing = required - catalog.keys()
             if missing:
@@ -82,7 +84,14 @@ def open_remote_reference_tools(host: str, checkout: Path, tools):
             registrations.extend((catalog[name], client) for name in sorted(required))
         for entry, client in registrations:
             tools.register_rpc(entry.name, client, summary=entry.summary, tags=tuple(entry.tags))
-        yield
+
+        def connected() -> bool:
+            # The pinned GaP client owns the SSH subprocess. Checking it is
+            # local and bounded even when a worker is busy on another call.
+            return all(client._proc.poll() is None and not client._proc.stdin.closed
+                       for client in clients)
+
+        yield connected
 
 
 def main() -> None:

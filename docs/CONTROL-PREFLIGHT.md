@@ -863,3 +863,16 @@ GaP service. The public HTTPS homepage, playground script and anonymous
 session each returned HTTP 200. The session reported `read_only: true`,
 identified Graph-as-Policy and showed the Robo-house block-in-box task.
 Physical task acceptance, motion timing and replay remain pending.
+
+## Disconnected perception worker admission check
+
+A command-enabled GaP playground with an attached reference worker checks
+the active SSH worker processes before queue admission. A closed process
+makes the Run request return HTTP 503. This check is local to the playground
+host and makes no inference call. The existing execution-time safeguards
+continue to handle failures after admission.
+
+The 50-test offline suite passed in 11.508 s, with a 12.38 s command
+runtime. The native RPC fixture verified that the connections were reported
+open during dispatch and closed after teardown. The normal Run route
+returned 503 for the disconnected fixture and made zero queue calls.

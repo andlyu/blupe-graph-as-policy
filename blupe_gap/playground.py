@@ -179,6 +179,9 @@ class GaPPlayground(HostedRunner):
             raise RequestError(400, "Choose an explicit supported execution mode")
         if any(payload.get(key) for key in ("api_key", "endpoint", "executor", "email_run_video")):
             raise RequestError(400, "Use the configured Graph-as-Policy runner")
+        if self.reference_perception is not None and not self.reference_perception.workers_connected():
+            raise RequestError(503, "The Graph-as-Policy perception worker is disconnected. "
+                                    "The playground needs to reconnect it before a run can start.")
 
     def launch(self, visitor, payload, *, paid=False, provider_transform=None):
         timing = {"server_received_at": time.time()}

@@ -293,6 +293,21 @@ class PlaygroundRoutes(unittest.IsolatedAsyncioTestCase):
         serve.assert_not_called()
         self.wire.assert_not_called()
 
+    async def test_disconnected_perception_worker_prevents_queue_entry(self):
+        await self.connect()
+        worker = Mock()
+        worker.workers_connected.return_value = False
+        visitor = next(iter(self.app.visitors.values()))
+        with (patch.object(self.app, "reference_perception", worker),
+              patch.object(self.app.replays, "ready", return_value=True),
+              patch.object(visitor.controller, "join_and_run") as admit):
+            status, _, body = await self.request("POST", "/api/run", payload=self.payload())
+        self.assertEqual(status, 503)
+        self.assertIn(b"perception worker is disconnected", body)
+        worker.workers_connected.assert_called_once()
+        admit.assert_not_called()
+        self.wire.assert_not_called()
+
     def test_reference_image_workers_finish_before_admission_or_are_closed_on_failure(self):
         skills = SkillsRegistry()
         skills.discover(REFERENCE_SKILLS / "skills", only=["perceiving-objects"])
