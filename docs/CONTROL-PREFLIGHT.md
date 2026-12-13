@@ -1182,3 +1182,37 @@ shortfall. The result and button fit 1360 and 390 pixel viewport widths.
 Only the session and scene check POSTs were allowed in this test. No task
 queue entry, motion, identity submission, video recording or external
 inference occurred. Physical Run, task verification and replay remain open.
+
+### Public camera-only Run
+
+On December 13, 2026, the [website](https://graph-as-policy.54.209.185.15.sslip.io/)
+activated [1618738](https://github.com/andlyu/blupe-graph-as-policy/commit/16187385cf7282ccf6556f35a6e3fa80cc9a8b3e)
+with `--read-only --camera-runs`. The [64-test gate](https://github.com/andlyu/blupe-graph-as-policy/actions/runs/49142639069)
+passed on GitHub, locally in 14.007 s and on the deployment host in 63.363 s.
+The host preflight service ran for 67.001 s. Log SHA-256
+`5b21928464726594a42690bd49e016bf65793305327bd0174b50c28b946bf0e3`.
+The release retains GaP `e572392cce48475d1ca4ba0f564d306e437a69cc`,
+BluPe `5d8e056c47ea837a78dd8b9f6e05f08847b48e18` and the same marker
+workflow SHA-256 `c7105357a95dd2dcb6bd4c4bf3f8a25515174502614d73312df2d25b87debeb2`.
+
+At 17:49 UTC a fresh Chromium session used the visible **Run** control,
+entered the confirmed runner name and clicked **Run Graph-as-Policy**.
+The browser displayed the live camera wait, then the grasp check stop
+and a link to [the public run record](https://graph-as-policy.54.209.185.15.sslip.io/api/marker-runs/747ce173ae1442d2b5f5fc61ac229d83).
+A separate logged-out browser context retrieved the same result. The button
+was enabled and fit the page at 1360 and 390 pixel widths.
+
+GaP's executor visited `pick_and_place.capture_initial` (2247.72 ms) and
+`pick_and_place.setup` (285.98 ms). The live frame contained both objects.
+The nominal reach check put the pen about 5 mm too low for a straight-down
+grasp. The graph stopped during setup. The browser sent only session and
+camera-run POSTs. No physical queue, arm movement, replay, email submission
+or model service call occurred. This is an automated verification of the
+live perception part of the workflow. It earns no physical acceptance or
+timing credit.
+
+In offline fixtures the same upstream graph stopped for missing depth, a
+camera outage and a low pen. The raised pen reached the
+missing-grasp stop. The camera-only client implements no actuators and cannot
+continue to motion. The physical launch route remains locked until a separate
+hardware release with the bound, verified setup. No mock placement is reported.

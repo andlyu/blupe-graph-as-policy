@@ -1,6 +1,6 @@
 # Graph-as-Policy on BluPe
 
-[Open the read-only Robo-house playground](https://graph-as-policy.54.209.185.15.sslip.io/)
+[Run Graph-as-Policy on the live Robo-house camera](https://graph-as-policy.54.209.185.15.sslip.io/)
 
 The adapter runs [Graph-as-Policy](https://github.com/graph-robots/graph-as-policy) v3 workflow artifacts through the upstream Python executor. It connects GaP's tool registry to the existing BluPe YAM trajectory builder, packet bridge and session controller. See the [integration checklist](docs/COMPLETION-CHECKLIST.md) for acceptance status.
 
@@ -134,6 +134,14 @@ this check. Verify the box geometry and clear arm path separately.
 
 ### Place the green marker onto the keyboard
 
+Choose **Run** at the task prompt and enter your public name if asked.
+In camera-only mode, GaP starts the marker task using the live top camera.
+The graph stops at capture if the frame is unavailable or at setup before
+motion. **View run details** opens a public record of the visited graph
+nodes, measurements and reason for stopping. This mode cannot send actuator
+commands or claim placement success. It does not join the queue or submit
+an email address.
+
 Choose **Check pen and keyboard** below the task prompt to inspect a fresh
 overhead RGB-D frame. No file or queue entry is needed. This check estimates
 whether the pen is below the nominal straight-down reach of the pads and
@@ -202,7 +210,21 @@ The overhead replay starts after BluPe admits the run and can include the Home p
 bash tools/serve.sh --config /path/to/operator-config.json --port 8080 --read-only
 ```
 
-With `--read-only`, the page disables Run and the server rejects direct Run requests. Existing replay browsing remains available. Omit the flag when the deployment is ready to admit physical runs.
+With `--read-only` alone, Run is disabled. For the exact unbound Robo-house
+marker graph with `green_marker_rgbd`, the following command enables live
+camera runs and keeps physical commands off.
+
+```sh
+bash tools/serve.sh --config /path/to/operator-config.json --port 8080 --read-only --camera-runs
+```
+
+The camera runner accepts the pinned marker graph digest only, validates the
+v3 graph and runs it with GaP's WorkflowExecutor. It supplies camera capture
+and the surface setup check. Any attempt to call a motion tool terminates
+execution. The public JSON receipts under `/api/marker-runs/<run_id>` are
+separate from physical replays. In both read-only modes the server rejects
+physical launches. For physical runs, bind the reviewed profile and meet the
+station requirements below before starting without either flag.
 
 For reference perception, use a Linux CUDA runner and clean checkouts of
 Open Robot Skills and GaP at the pins above in the same parent directory.

@@ -513,8 +513,8 @@ before any completion claim.
   The `green_marker_rgbd` setting selects the CPU detector with no perception
   model for this specific task. [Localization evidence](CONTROL-PREFLIGHT.md#green-marker-rgb-d-localization)
   records the live observation and the offline graph check.
-  The [current read-only release](CONTROL-PREFLIGHT.md#public-pen-and-keyboard-check)
-  loads this exact artifact and reports that the reviewed setup is missing.
+  The [camera-only release](CONTROL-PREFLIGHT.md#public-camera-only-run)
+  executes the exact unbound artifact up to the setup gate.
   Its reviewed setup binding is pending.
   The [reviewed setup format](../README.md#supply-reviewed-pick-and-place-measurements)
   defines the arm settings. The marker and keyboard positions are measured
@@ -550,7 +550,7 @@ before any completion claim.
   actual packet generator/serializer/validator revisions, required CI/preflight
   command/result and endpoint/interior/invalid-input/zero-dispatch coverage):
   See the [offline control coverage](CONTROL-PREFLIGHT.md) and the
-  [production-host preflight](CONTROL-PREFLIGHT.md#public-pen-and-keyboard-check).
+  [production-host preflight](CONTROL-PREFLIGHT.md#public-camera-only-run).
   The [pose planning fixture](CONTROL-PREFLIGHT.md#pose-planning-from-calibrated-targets)
   links a calibrated target to a bounded native packet through real GaP nodes.
   The [Robo-house gateway preflight](CONTROL-PREFLIGHT.md#current-robo-house-gateway-preflight)
@@ -574,8 +574,8 @@ before any completion claim.
   covers false completion routes, altered tolerances and motion after evidence.
   Representative physical task acceptance remains pending.
 - Actual approach name / website label evidence: The anonymous
-  [current release check](CONTROL-PREFLIGHT.md#current-read-only-release)
-  verified the Graph-as-Policy label in the public launcher.
+  [camera-only Run check](CONTROL-PREFLIGHT.md#public-camera-only-run)
+  verified the Graph-as-Policy label in the launcher and stopped run result.
 - Model-as-approach evidence (executed approach, website Model value, stored run
   record, queue/email notification and replay/history attribution; separate
   underlying model/checkpoint configuration):
@@ -587,8 +587,16 @@ before any completion claim.
   verified queue access and Home. A normal website GaP run with the
   confirmed runner is pending.
 - Run context evidence (run ID, approach and runner identity; website attribution):
+  [Run 747ce173](https://graph-as-policy.54.209.185.15.sslip.io/api/marker-runs/747ce173ae1442d2b5f5fc61ac229d83)
+  shows Graph-as-Policy, the confirmed public runner name, camera-only mode,
+  workflow digest, model configuration, visited nodes and stop reason.
+  A second logged-out browser session retrieved the exact same receipt.
 - User-initiated test evidence (run ID, confirmed human runner, actual approach,
   separate execution mode; editable defaults and missing-name confirmation):
+  The [live browser test](CONTROL-PREFLIGHT.md#public-camera-only-run) used
+  the researcher's confirmed name in the editable name field. The automated
+  test ran the camera-only mode and sent no email address. Queue identity,
+  attribution and notifications for physical execution remain open.
 - Unattended/system activity evidence (explicit system identity, execution mode
   and actual approach; no fabricated person):
 - Wait-status evidence (action/run reference, immediate inline visibility,
@@ -607,23 +615,28 @@ before any completion claim.
   No GPU launches for the marker workflow. The earlier reference variant
   has separate [worker rehearsal evidence](CONTROL-PREFLIGHT.md#runpod-reference-launch-rehearsal).
 - Failure/stall status and available recovery evidence:
+  The [camera-only Run](CONTROL-PREFLIGHT.md#public-camera-only-run)
+  displayed an immediate wait, identified the low pen at the grasp check
+  and offered restaging and another manual Run. The loopback camera
+  failure displayed the failed capture step and a recovery instruction.
 - Website URL:
-  [Public Robo-house playground, read-only](https://graph-as-policy.54.209.185.15.sslip.io/).
+  [Public Robo-house playground, camera-only Run](https://graph-as-policy.54.209.185.15.sslip.io/).
 - Deployment startup evidence: The [public read-only check](CONTROL-PREFLIGHT.md#public-read-only-deployment)
   verified the HTTPS page, its source link, a read-only browser session, and
-  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#public-pen-and-keyboard-check)
-  verifies the promoted read-only revision. The [earlier camera check](CONTROL-PREFLIGHT.md#current-read-only-release)
+  the server-side Run rejection. The [current deployment check](CONTROL-PREFLIGHT.md#public-camera-only-run)
+  verifies the promoted camera-only Run revision. The [earlier camera check](CONTROL-PREFLIGHT.md#current-read-only-release)
   verified disabled Run and advancing live
   video for Robo-house. Command-enabled deployment is pending.
 - Website source repository URL / deployed revision:
   [andlyu/blupe-graph-as-policy](https://github.com/andlyu/blupe-graph-as-policy).
-  [d178446d4e6a80d473653b4b27391fe2ccf51016](https://github.com/andlyu/blupe-graph-as-policy/commit/d178446d4e6a80d473653b4b27391fe2ccf51016).
+  [16187385cf7282ccf6556f35a6e3fa80cc9a8b3e](https://github.com/andlyu/blupe-graph-as-policy/commit/16187385cf7282ccf6556f35a6e3fa80cc9a8b3e).
 - Public-default evidence (logged-out access checks and links for website,
   repository, runs/results, live demos, recordings, replay/history, simulation
   outputs and supporting demo evidence; explain any artifact type not produced):
   The [source repository](https://github.com/andlyu/blupe-graph-as-policy) and
   [HTTPS preview](https://graph-as-policy.54.209.185.15.sslip.io/) are public.
-  Physical demo results and replay evidence await the representative run.
+  The camera-only result is publicly linked above. Physical demo results
+  and replay evidence await the representative run.
 - User-directed visibility exceptions (write "none", or affected materials/scope,
   current visibility, explicit user instruction/change, date and reference):
   None.
@@ -634,7 +647,7 @@ before any completion claim.
   keyboard and adopted the BluPe research harness through AGENTS.md.
   [Authorization granted by using this harness](#authorization-granted-by-using-this-harness)
   applies. The [setup lease](CONTROL-PREFLIGHT.md#normal-queue-admission-and-home)
-  covered queue entry and Home only. The newest check used no physical time.
+  covered queue entry and Home only. The camera-only graph has no physical run time.
   Physical task parameters and the run receipt are pending.
 - Approval-context evidence (surfaced notice and escalation wording, applicable
   user invocation/selecting instruction and harness contract version/scope,
@@ -644,7 +657,12 @@ before any completion claim.
   [BluPe backend](https://yam-session-api.n5hthc3gj4cqy.us-east-1.cs.amazonlightsail.com),
   Robo-house `robot-ba8413962083809c`, both arms, read-only depth checks,
   offline tests and public delivery. No identity submission, recording or
-  physical movement was requested in this check.
+  physical movement was requested in the scene check. The researcher then
+  asked for an enabled Run button and confirmed the live-camera execution
+  with a stop before arm movement. The additional notice and tool scope
+  covered the confirmed runner name on the website, a public numeric
+  receipt and the live top camera for up to 30 seconds, with no queue,
+  email, recording or robot commands.
 - Physical execution (date, method/configuration, YAM station/arm IDs, run ID):
 - Live physical arm footage (website location and evidence link):
 - Just-completed replay URL / matching run reference / immediate availability
